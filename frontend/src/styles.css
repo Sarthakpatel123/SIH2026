@@ -143,6 +143,7 @@ h3{margin:2px 0 0;font:600 19px "Barlow Condensed";letter-spacing:.35px}.legend-
 @media(max-width:1250px){.controls{justify-content:flex-start}.control-grid{grid-template-columns:1fr}}
 @media(max-width:1000px){.app-shell{grid-template-columns:1fr;width:min(100% - 20px,1720px)}.sidebar{position:relative;top:0;flex-direction:row;align-items:center;overflow-x:auto;gap:10px}.sidebar .brand{padding:0 12px 0 0;margin:0;border-bottom:none;border-right:1px solid var(--line)}.sidebar-nav{flex-direction:row}.nav-item{flex:none;white-space:nowrap}.sidebar-status{display:none}.metrics-board{grid-template-columns:1fr 1fr}.bottom-grid{grid-template-columns:1fr}}
 @media(max-width:600px){.topbar{flex-direction:column;align-items:flex-start}.brand-sub{white-space:normal}.metrics-board{grid-template-columns:1fr 1fr}.route-form-row,.track-control{grid-template-columns:1fr}.track-control .route-apply{grid-column:auto}.incident-banner{grid-template-columns:32px 1fr}.incident-state{grid-column:2;justify-self:start}.rail-svg{min-height:340px}.network-footer{justify-content:flex-start}footer{flex-direction:column;gap:5px}}
+<<<<<<< HEAD
 
 
 /* Server selector / operational realm browser */
@@ -741,3 +742,5 @@ html[data-theme="light"] .freight-icon{background:#fbf2df;border-color:#d9bf86;c
 html[data-theme="light"] .freight-badge{background:#f8f0df;border-color:#dcc48e;color:#916c20}
 html[data-theme="light"] .freight-note{background:#f6f8fa}
 html[data-theme="light"] .freight-submit{background:#e7f5ed;color:#23734a;border-color:#9acbad}
+=======
+>>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16

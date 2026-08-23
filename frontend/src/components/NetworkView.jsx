@@ -25,7 +25,11 @@ function buildTrackPopup(edge,trains,by){
   return {onTrack,waiting,scheduled};
 }
 
+<<<<<<< HEAD
 export default function NetworkView({stations=[],edges=[],trains=[],platformOccupancy={},junctionSignal={},disaster={},selectedTrainId,onSelectTrain,selectedEdgeId,onSelectEdge,serverCode="",serverName=""}){
+=======
+export default function NetworkView({stations=[],edges=[],trains=[],platformOccupancy={},junctionSignal={},disaster={},selectedTrainId,onSelectTrain,selectedEdgeId,onSelectEdge}){
+>>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
  const by=Object.fromEntries(stations.map(s=>[s.id,s]));
  const active=trains.filter(t=>t.started && t.status!=="available");
  const manualPairs=new Set();
@@ -108,10 +112,14 @@ export default function NetworkView({stations=[],edges=[],trains=[],platformOccu
      const freightOnly=!!e.freight_only, freightOpen=freightOnly && disaster.active;
      const color=blocked?"#ef6b68":selected?"#55c7e8":manual?"#55c7e8":full?"#e9b85b":freightOnly?"#a58bf0":"#526777";
      const mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
+<<<<<<< HEAD
      // Each edge carries its own incident_type so several simultaneous
      // failures (e.g. a flood on one track + a failure on another) each
      // show their correct label instead of one global incident type.
      const incident=(e.incident_type||disaster.incident_type)==="track_failure"?"FAILURE":"FLOOD";
+=======
+     const incident=disaster.incident_type==="track_failure"?"FAILURE":"FLOOD";
+>>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
      return <g key={e.id} className="track-hit" onClick={(ev)=>{ev.stopPropagation();onSelectEdge?.(selectedEdgeId===e.id?"":e.id)}}>
        <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth="16"/>
        {isSelectedEdge&&<line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#dfe9ef" strokeWidth="8" opacity=".18"/>}

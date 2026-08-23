@@ -1,6 +1,7 @@
 services:
   backend:
     build: ./backend
+<<<<<<< HEAD
     container_name: railtwin-backend
     ports:
       - "8000:8000"
@@ -21,3 +22,17 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+=======
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:5173"
+    environment:
+      - VITE_WS_URL=ws://localhost:8000/ws/state
+      - VITE_API_URL=http://localhost:8000
+    depends_on:
+      - backend
+>>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16

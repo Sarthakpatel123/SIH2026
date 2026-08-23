@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 
+<<<<<<< HEAD
 // Connect through the same host/port serving the frontend.
 // Nginx proxies /ws/state to the backend container.
 function getWsUrl() {
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
   return `${protocol}//${window.location.host}/ws/state`;
 }
+=======
+const WS_URL = import.meta.env.VITE_WS_URL || "ws://localhost:8000/ws/state";
+>>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
 
 /**
  * Connects to the backend's live simulation feed and keeps `state` in sync.
@@ -22,7 +26,11 @@ export function useSimSocket() {
     let retryTimer;
 
     const connect = () => {
+<<<<<<< HEAD
       ws = new WebSocket(getWsUrl());
+=======
+      ws = new WebSocket(WS_URL);
+>>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
 
       ws.onopen = () => {
         setConnected(true);

@@ -36,7 +36,11 @@ live simulation.
 ```bash
 docker compose up --build
 ```
+<<<<<<< HEAD
 - Backend: http://localhost:517300 (WebSocket at `/ws/state`)
+=======
+- Backend: http://localhost:8000 (WebSocket at `/ws/state`)
+>>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
 - Frontend: http://localhost:5173
 
 ### Option B — run locally without Docker
@@ -134,6 +138,7 @@ while the current service number is what operators see on the map and in the fle
 ## v4.1
 Completed passenger/freight workings are retained in the same physical consist. On-time performance is calculated across completed arrivals, and each turnaround gets a new working number while preserving the stable unit identifier.
 
+<<<<<<< HEAD
 ## v4.2 — multi-failure fixes
 
 - Fixed: two simultaneous incidents on the *same* track (e.g. a short flood
@@ -171,3 +176,10 @@ docker compose up --build
 
 Open the frontend at **http://localhost:5173**. The backend is exposed on **http://localhost:8000**. The frontend uses the Nginx proxy for `/api/*` and `/ws/*`, so the browser does not need to call port 8000 directly.
 
+=======
+## v4.2 freight capacity & dedicated corridors
+- Every track segment now has a tonnage ceiling (`max_load`), separate from its train-count capacity. Freight orders carry real cargo/quantity on the train; a segment already loaded near its ceiling holds the next freight consist (`waiting_reason: load_limit`) instead of silently letting it through.
+- `EI`, `JI`, and `IL` — the spur into Port Logistics and the Port Logistics↔South Freight leg — are dedicated freight-only corridors (`freight_only: true`). No seed passenger working ever used them, so this doesn't change baseline behavior.
+- During an active flood or track-failure incident, passenger and emergency trains may use freight-only corridors as a safety valve (`waiting_reason: freight_only` outside an emergency; access opens automatically while `disaster.active` is true and closes again once it clears). This applies uniformly to auto-routing, manual dispatcher routes, and turnarounds.
+- The network map tags freight-only track with a dashed purple line and an "EMERGENCY USE" label while the safety valve is open; the fleet table shows cargo/tonnage on freight workings.
+>>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16

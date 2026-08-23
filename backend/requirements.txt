@@ -1,5 +1,13 @@
 fastapi==0.115.0
 uvicorn[standard]==0.30.6
 ortools==9.11.4210
+<<<<<<< HEAD
+=======
+# Pinned to match the protobuf build ortools 9.11.4210 was compiled against.
+# Letting pip resolve a newer protobuf here is the other classic cause of an
+# import-time crash in `ortools.sat.python.cp_model`
+# (TypeError: Descriptors cannot be created directly ...).
+protobuf==5.26.1
+>>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
 pydantic==2.9.2
 websockets==13.1

@@ -21,7 +21,11 @@ Real optimization, not heuristics-dressed-as-optimization.
    "What-if simulation" feature from the original problem statement,
    actually computed rather than guessed.
 """
+<<<<<<< HEAD
 from typing import List, Dict, Optional
+=======
+from typing import List, Dict
+>>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
 from ortools.sat.python import cp_model
 
 from .models import Train, Edge
@@ -106,7 +110,11 @@ def resolve_departure_order(requests: List[Dict]) -> List[str]:
     return [r["id"] for r in ordered]
 
 
+<<<<<<< HEAD
 def what_if_compare(engine, edge_id: Optional[str] = None, block_duration_min: float = 42, horizon_min: float = 120) -> Dict:
+=======
+def what_if_compare(engine, edge_id: str, block_duration_min: float, horizon_min: float = 120) -> Dict:
+>>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
     """
     Runs two forked simulations forward from the current live state:
       Scenario A: track blocks, optimizer OFF (trains queue and wait)
@@ -114,11 +122,16 @@ def what_if_compare(engine, edge_id: Optional[str] = None, block_duration_min: f
     Returns predicted total network delay for each, so the operator can see
     the quantified benefit of rerouting before committing to it.
     """
+<<<<<<< HEAD
     from typing import Optional
     from .simulation import SimulationEngine  # local import avoids circular import
 
     edge_id = edge_id or getattr(engine, "default_disaster_edge", "BC")
 
+=======
+    from .simulation import SimulationEngine  # local import avoids circular import
+
+>>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
     def run(optimization_on: bool) -> float:
         fork = engine.fork()
         fork.optimization_on = optimization_on
