@@ -1,0 +1,300 @@
+{
+  "stations": [
+    {
+      "id": "PNVL",
+      "name": "Panvel",
+      "lat": 18.990919,
+      "lng": 73.121756,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "ROHA",
+      "name": "Roha",
+      "lat": 18.4469,
+      "lng": 73.1239,
+      "kind": "hub",
+      "platforms": 3
+    },
+    {
+      "id": "MNI",
+      "name": "Mangaon",
+      "lat": 18.2476,
+      "lng": 73.2756,
+      "kind": "yard",
+      "platforms": 2
+    },
+    {
+      "id": "KHED",
+      "name": "Khed",
+      "lat": 17.7126,
+      "lng": 73.4107,
+      "kind": "yard",
+      "platforms": 2
+    },
+    {
+      "id": "CHI",
+      "name": "Chiplun",
+      "lat": 17.5425,
+      "lng": 73.52194,
+      "kind": "yard",
+      "platforms": 2
+    },
+    {
+      "id": "SGR",
+      "name": "Sangameshwar Road",
+      "lat": 17.2016,
+      "lng": 73.5463,
+      "kind": "yard",
+      "platforms": 2
+    },
+    {
+      "id": "RN",
+      "name": "Ratnagiri",
+      "lat": 17.003441,
+      "lng": 73.358159,
+      "kind": "city",
+      "platforms": 3
+    },
+    {
+      "id": "RAJP",
+      "name": "Rajapur Road",
+      "lat": 16.6356,
+      "lng": 73.6268,
+      "kind": "yard",
+      "platforms": 2
+    },
+    {
+      "id": "KKW",
+      "name": "Kankavli",
+      "lat": 16.25889,
+      "lng": 73.72,
+      "kind": "yard",
+      "platforms": 2
+    },
+    {
+      "id": "SNDD",
+      "name": "Sindhudurg",
+      "lat": 16.1122,
+      "lng": 73.6799,
+      "kind": "yard",
+      "platforms": 2
+    },
+    {
+      "id": "KUDL",
+      "name": "Kudal",
+      "lat": 16.01722,
+      "lng": 73.67806,
+      "kind": "yard",
+      "platforms": 2
+    },
+    {
+      "id": "SWV",
+      "name": "Sawantwadi Road",
+      "lat": 15.8666,
+      "lng": 73.7852,
+      "kind": "hub",
+      "platforms": 3
+    }
+  ],
+  "edges": [
+    {
+      "id": "KKR001",
+      "from_id": "PNVL",
+      "to_id": "ROHA",
+      "length": 60.49,
+      "capacity": 1,
+      "geometry": [
+        [
+          73.121756,
+          18.990919
+        ],
+        [
+          73.1239,
+          18.4469
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "KKR002",
+      "from_id": "ROHA",
+      "to_id": "MNI",
+      "length": 27.34,
+      "capacity": 1,
+      "geometry": [
+        [
+          73.1239,
+          18.4469
+        ],
+        [
+          73.2756,
+          18.2476
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "KKR003",
+      "from_id": "MNI",
+      "to_id": "KHED",
+      "length": 61.18,
+      "capacity": 1,
+      "geometry": [
+        [
+          73.2756,
+          18.2476
+        ],
+        [
+          73.4107,
+          17.7126
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "KKR004",
+      "from_id": "KHED",
+      "to_id": "CHI",
+      "length": 22.29,
+      "capacity": 1,
+      "geometry": [
+        [
+          73.4107,
+          17.7126
+        ],
+        [
+          73.52194,
+          17.5425
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "KKR005",
+      "from_id": "CHI",
+      "to_id": "SGR",
+      "length": 37.99,
+      "capacity": 1,
+      "geometry": [
+        [
+          73.52194,
+          17.5425
+        ],
+        [
+          73.5463,
+          17.2016
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "KKR006",
+      "from_id": "SGR",
+      "to_id": "RN",
+      "length": 29.75,
+      "capacity": 1,
+      "geometry": [
+        [
+          73.5463,
+          17.2016
+        ],
+        [
+          73.358159,
+          17.003441
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "KKR007",
+      "from_id": "RN",
+      "to_id": "RAJP",
+      "length": 49.91,
+      "capacity": 1,
+      "geometry": [
+        [
+          73.358159,
+          17.003441
+        ],
+        [
+          73.6268,
+          16.6356
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "KKR008",
+      "from_id": "RAJP",
+      "to_id": "KKW",
+      "length": 43.05,
+      "capacity": 1,
+      "geometry": [
+        [
+          73.6268,
+          16.6356
+        ],
+        [
+          73.72,
+          16.25889
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "KKR009",
+      "from_id": "KKW",
+      "to_id": "SNDD",
+      "length": 16.86,
+      "capacity": 1,
+      "geometry": [
+        [
+          73.72,
+          16.25889
+        ],
+        [
+          73.6799,
+          16.1122
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "KKR010",
+      "from_id": "SNDD",
+      "to_id": "KUDL",
+      "length": 10.56,
+      "capacity": 1,
+      "geometry": [
+        [
+          73.6799,
+          16.1122
+        ],
+        [
+          73.67806,
+          16.01722
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "KKR011",
+      "from_id": "KUDL",
+      "to_id": "SWV",
+      "length": 20.29,
+      "capacity": 1,
+      "geometry": [
+        [
+          73.67806,
+          16.01722
+        ],
+        [
+          73.7852,
+          15.8666
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    }
+  ]
+}

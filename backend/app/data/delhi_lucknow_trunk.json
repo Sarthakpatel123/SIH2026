@@ -1,0 +1,474 @@
+{
+  "stations": [
+    {
+      "id": "DLI",
+      "name": "Delhi Jn",
+      "lat": 28.661,
+      "lng": 77.2277,
+      "kind": "hub",
+      "platforms": 16,
+      "verified": true
+    },
+    {
+      "id": "SBB",
+      "name": "Sahibabad Jn",
+      "lat": 28.674,
+      "lng": 77.3642,
+      "kind": "hub",
+      "platforms": 5,
+      "verified": true
+    },
+    {
+      "id": "GZB",
+      "name": "Ghaziabad Jn",
+      "lat": 28.6505,
+      "lng": 77.4318,
+      "kind": "hub",
+      "platforms": 6,
+      "verified": true
+    },
+    {
+      "id": "HPU",
+      "name": "Hapur Jn",
+      "lat": 28.7391,
+      "lng": 77.7787,
+      "kind": "hub",
+      "platforms": 5,
+      "verified": true
+    },
+    {
+      "id": "GJL",
+      "name": "Gajraula Jn",
+      "lat": 28.83472,
+      "lng": 78.24389,
+      "kind": "hub",
+      "platforms": 4,
+      "verified": true
+    },
+    {
+      "id": "AMRO",
+      "name": "Amroha",
+      "lat": 28.8926,
+      "lng": 78.4754,
+      "kind": "city",
+      "platforms": 3,
+      "verified": true
+    },
+    {
+      "id": "MB",
+      "name": "Moradabad Jn",
+      "lat": 28.831,
+      "lng": 78.766,
+      "kind": "hub",
+      "platforms": 7,
+      "verified": true
+    },
+    {
+      "id": "RMU",
+      "name": "Rampur Jn",
+      "lat": 28.77,
+      "lng": 79.023,
+      "kind": "hub",
+      "platforms": 3,
+      "verified": true
+    },
+    {
+      "id": "BE",
+      "name": "Bareilly Jn",
+      "lat": 28.3369682,
+      "lng": 79.410857,
+      "kind": "hub",
+      "platforms": 4,
+      "verified": true
+    },
+    {
+      "id": "PMR",
+      "name": "Pitambarpur",
+      "lat": 28.2002,
+      "lng": 79.5382,
+      "kind": "city",
+      "platforms": 3,
+      "verified": true
+    },
+    {
+      "id": "BLPU",
+      "name": "Bilpur",
+      "lat": 28.0806393,
+      "lng": 79.5897326,
+      "kind": "city",
+      "platforms": 2,
+      "verified": true
+    },
+    {
+      "id": "TLH",
+      "name": "Tilhar",
+      "lat": 27.9726222,
+      "lng": 79.7421444,
+      "kind": "city",
+      "platforms": 3,
+      "verified": true
+    },
+    {
+      "id": "SPN",
+      "name": "Shahjahanpur Jn",
+      "lat": 27.5337,
+      "lng": 79.5416,
+      "kind": "hub",
+      "platforms": 6,
+      "verified": true
+    },
+    {
+      "id": "ROZA",
+      "name": "Roza Jn",
+      "lat": 27.5102,
+      "lng": 79.6463,
+      "kind": "hub",
+      "platforms": 2,
+      "verified": false
+    },
+    {
+      "id": "HRI",
+      "name": "Hardoi",
+      "lat": 27.24,
+      "lng": 80.85,
+      "kind": "city",
+      "platforms": 5,
+      "verified": true
+    },
+    {
+      "id": "SAN",
+      "name": "Sandila",
+      "lat": 27.0435,
+      "lng": 80.855,
+      "kind": "city",
+      "platforms": 2,
+      "verified": false
+    },
+    {
+      "id": "AMG",
+      "name": "Alamnagar",
+      "lat": 26.84708,
+      "lng": 80.86031,
+      "kind": "city",
+      "platforms": 5,
+      "verified": true
+    },
+    {
+      "id": "LKO",
+      "name": "Lucknow Charbagh",
+      "lat": 26.832,
+      "lng": 80.919,
+      "kind": "hub",
+      "platforms": 9,
+      "verified": true
+    }
+  ],
+  "edges": [
+    {
+      "id": "DL001",
+      "from_id": "DLI",
+      "to_id": "SBB",
+      "length": 13.4,
+      "capacity": 2,
+      "geometry": [
+        [
+          77.2277,
+          28.661
+        ],
+        [
+          77.3642,
+          28.674
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DL002",
+      "from_id": "SBB",
+      "to_id": "GZB",
+      "length": 7.09,
+      "capacity": 2,
+      "geometry": [
+        [
+          77.3642,
+          28.674
+        ],
+        [
+          77.4318,
+          28.6505
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DL003",
+      "from_id": "GZB",
+      "to_id": "HPU",
+      "length": 35.24,
+      "capacity": 2,
+      "geometry": [
+        [
+          77.4318,
+          28.6505
+        ],
+        [
+          77.7787,
+          28.7391
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DL004",
+      "from_id": "HPU",
+      "to_id": "GJL",
+      "length": 46.56,
+      "capacity": 1,
+      "geometry": [
+        [
+          77.7787,
+          28.7391
+        ],
+        [
+          78.24389,
+          28.83472
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DL005",
+      "from_id": "GJL",
+      "to_id": "AMRO",
+      "length": 23.45,
+      "capacity": 1,
+      "geometry": [
+        [
+          78.24389,
+          28.83472
+        ],
+        [
+          78.4754,
+          28.8926
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DL006",
+      "from_id": "AMRO",
+      "to_id": "MB",
+      "length": 29.12,
+      "capacity": 1,
+      "geometry": [
+        [
+          78.4754,
+          28.8926
+        ],
+        [
+          78.766,
+          28.831
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DL007",
+      "from_id": "MB",
+      "to_id": "RMU",
+      "length": 25.94,
+      "capacity": 1,
+      "geometry": [
+        [
+          78.766,
+          28.831
+        ],
+        [
+          79.023,
+          28.77
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DL008",
+      "from_id": "RMU",
+      "to_id": "BE",
+      "length": 61.27,
+      "capacity": 1,
+      "geometry": [
+        [
+          79.023,
+          28.77
+        ],
+        [
+          79.410857,
+          28.3369682
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DL009",
+      "from_id": "BE",
+      "to_id": "PMR",
+      "length": 19.67,
+      "capacity": 1,
+      "geometry": [
+        [
+          79.410857,
+          28.3369682
+        ],
+        [
+          79.5382,
+          28.2002
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DL010",
+      "from_id": "PMR",
+      "to_id": "BLPU",
+      "length": 14.22,
+      "capacity": 1,
+      "geometry": [
+        [
+          79.5382,
+          28.2002
+        ],
+        [
+          79.5897326,
+          28.0806393
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DL011",
+      "from_id": "BLPU",
+      "to_id": "TLH",
+      "length": 19.18,
+      "capacity": 1,
+      "geometry": [
+        [
+          79.5897326,
+          28.0806393
+        ],
+        [
+          79.7421444,
+          27.9726222
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DL012",
+      "from_id": "TLH",
+      "to_id": "SPN",
+      "length": 52.64,
+      "capacity": 1,
+      "geometry": [
+        [
+          79.7421444,
+          27.9726222
+        ],
+        [
+          79.5416,
+          27.5337
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DL013",
+      "from_id": "SPN",
+      "to_id": "ROZA",
+      "length": 10.65,
+      "capacity": 1,
+      "geometry": [
+        [
+          79.5416,
+          27.5337
+        ],
+        [
+          79.6463,
+          27.5102
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "DL014",
+      "from_id": "ROZA",
+      "to_id": "HRI",
+      "length": 122.59,
+      "capacity": 1,
+      "geometry": [
+        [
+          79.6463,
+          27.5102
+        ],
+        [
+          80.85,
+          27.24
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "DL015",
+      "from_id": "HRI",
+      "to_id": "SAN",
+      "length": 21.86,
+      "capacity": 1,
+      "geometry": [
+        [
+          80.85,
+          27.24
+        ],
+        [
+          80.855,
+          27.0435
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "DL016",
+      "from_id": "SAN",
+      "to_id": "AMG",
+      "length": 21.85,
+      "capacity": 1,
+      "geometry": [
+        [
+          80.855,
+          27.0435
+        ],
+        [
+          80.86031,
+          26.84708
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "DL017",
+      "from_id": "AMG",
+      "to_id": "LKO",
+      "length": 6.06,
+      "capacity": 2,
+      "geometry": [
+        [
+          80.86031,
+          26.84708
+        ],
+        [
+          80.919,
+          26.832
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    }
+  ]
+}

@@ -7,25 +7,16 @@ WebSocket-driven engine and by disposable forks used for what-if comparison
 why step() never touches anything outside self.
 """
 import copy
-<<<<<<< HEAD
 import math
 import random
-=======
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
 import time
 from typing import List, Dict, Optional, Set
 
 from .models import Station, Edge, Train
 from .network import (
-<<<<<<< HEAD
     STATIONS, fresh_edges, find_edge, find_alt_path, find_path_avoiding_edges,
     DISASTER_EDGE_ID, DISASTER_DURATION_MIN, START_CLOCK_MIN, fmt_clock, EMERGENCY_DEPOT_ID,
     JUNCTION_STATION_IDS, compute_junction_ids,
-=======
-    STATIONS, fresh_edges, find_edge, find_alt_path, path_bottleneck_load,
-    DISASTER_EDGE_ID, DISASTER_DURATION_MIN, START_CLOCK_MIN, fmt_clock, EMERGENCY_DEPOT_ID,
-    JUNCTION_STATION_IDS,
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
 )
 from .optimizer import resolve_network_tick
 from .routing_engine import EdgeState, RouteWeights, find_best_route
@@ -53,7 +44,6 @@ TRAIN_SEED = [
 ]
 
 
-<<<<<<< HEAD
 from .network_catalog import get_server_spec, DEFAULT_SERVER_ID, list_servers_info
 
 def build_seed_trains(seed_specs: Optional[List[Dict]] = None,
@@ -70,23 +60,10 @@ def build_seed_trains(seed_specs: Optional[List[Dict]] = None,
         travel = sum(edge_lengths.get((a, b), 0) / max(tr.speed, 0.01) for a, b in zip(tr.route, tr.route[1:]))
         dwells = max(0, len(tr.route) - 2) * MIN_DWELL_TICKS.get(tr.type, DEFAULT_DWELL_TICKS)
         tr.scheduled_arrival = start_clock + tr.dep_tick + travel + dwells
-=======
-def build_seed_trains() -> List[Train]:
-    trains = [Train(**spec) for spec in TRAIN_SEED]
-    for tr in trains:
-        tr.home_terminal = tr.route[0]
-    edge_lengths = {(e.from_id, e.to_id): e.length for e in fresh_edges()}
-    edge_lengths.update({(e.to_id, e.from_id): e.length for e in fresh_edges()})
-    for tr in trains:
-        travel = sum(edge_lengths.get((a, b), 0) / max(tr.speed, 0.01) for a, b in zip(tr.route, tr.route[1:]))
-        dwells = max(0, len(tr.route) - 2) * MIN_DWELL_TICKS.get(tr.type, DEFAULT_DWELL_TICKS)
-        tr.scheduled_arrival = START_CLOCK_MIN + tr.dep_tick + travel + dwells
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
     return trains
 
 
 class SimulationEngine:
-<<<<<<< HEAD
     def __init__(self, server_id: str = DEFAULT_SERVER_ID):
         spec = get_server_spec(server_id)
         self.server_id: str = spec.id
@@ -111,36 +88,20 @@ class SimulationEngine:
 
         self.tick_count: int = 0
         self.sim_time: float = spec.start_clock_min
-=======
-    def __init__(self):
-        self.stations: List[Station] = STATIONS  # immutable, shared
-        self.edges: List[Edge] = fresh_edges()
-        self.trains: List[Train] = build_seed_trains()
-        self.tick_count: int = 0
-        self.sim_time: float = START_CLOCK_MIN
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
         self.delta_min_per_tick: float = 1.0   # sim-minutes advanced per tick
         self.speed_mult: int = 2               # how many ticks worth of time per real tick
         self.running: bool = False
         self.optimization_on: bool = True
-<<<<<<< HEAD
         # Multiple infrastructure incidents can be active at once (e.g. two
         # track failures triggered together). Each entry has the same shape
         # as the old singular `disaster` dict.
         self.disasters: List[Dict] = []
-=======
-        self.disaster: Dict = {"active": False, "clear_at": None}
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
         self.events: List[Dict] = []
         self.platform_occupancy: Dict[str, Set[str]] = {s.id: set() for s in self.stations}
         self._next_freight_seq = 1
         self.junction_locks: Dict[str, int] = {}
         self.routing_stats = {"route_requests": len(self.trains), "safe_routes": len(self.trains), "failed_routes": 0, "routes_calculated": len(self.trains), "successful_reroutes": 0, "failed_reroutes": 0, "manual_routes": 0}
-<<<<<<< HEAD
         self._log(f"[{self.server_name}] Simulation initialized. {len(self.stations)} stations, {len(self.edges)} track segments, {len(self.trains)} scheduled services.", "info")
-=======
-        self._log("Simulation initialized. 12 stations, 19 track segments, 10 scheduled services.", "info")
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
 
     # ---------------- logging ----------------
     def _log(self, text: str, level: str = "info"):
@@ -149,7 +110,6 @@ class SimulationEngine:
 
     # ---------------- lifecycle ----------------
     def reset(self):
-<<<<<<< HEAD
         self.edges = self.edges_factory()
         self.trains = build_seed_trains(self.train_seed, self.edges, self.start_clock_min)
         self.junction_station_ids = compute_junction_ids(self.edges)
@@ -157,28 +117,15 @@ class SimulationEngine:
         self.sim_time = self.start_clock_min
         self.running = False
         self.disasters = []
-=======
-        self.edges = fresh_edges()
-        self.trains = build_seed_trains()
-        self.tick_count = 0
-        self.sim_time = START_CLOCK_MIN
-        self.running = False
-        self.disaster = {"active": False, "clear_at": None, "edge_id": None, "incident_type": None}
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
         self.events = []
         self.platform_occupancy = {s.id: set() for s in self.stations}
         self.junction_locks = {}
         self.routing_stats = {"route_requests": len(self.trains), "safe_routes": len(self.trains), "failed_routes": 0, "routes_calculated": len(self.trains), "successful_reroutes": 0, "failed_reroutes": 0, "manual_routes": 0}
-<<<<<<< HEAD
         self._log(f"[{self.server_name}] Simulation reset.", "info")
-=======
-        self._log("Simulation reset.", "info")
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
 
     def fork(self) -> "SimulationEngine":
         """Deep-copy engine state into a fresh, detached engine (used for what-if runs)."""
         clone = SimulationEngine.__new__(SimulationEngine)
-<<<<<<< HEAD
         clone.server_id = self.server_id
         clone.server_name = self.server_name
         clone.server_code = self.server_code
@@ -195,9 +142,6 @@ class SimulationEngine:
         clone.edges_factory = self.edges_factory
         clone.train_seed = self.train_seed
         clone.junction_station_ids = set(self.junction_station_ids)
-=======
-        clone.stations = self.stations  # static, safe to share
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
         clone.edges = copy.deepcopy(self.edges)
         clone.trains = copy.deepcopy(self.trains)
         clone.tick_count = self.tick_count
@@ -206,11 +150,7 @@ class SimulationEngine:
         clone.speed_mult = self.speed_mult
         clone.running = False
         clone.optimization_on = self.optimization_on
-<<<<<<< HEAD
         clone.disasters = copy.deepcopy(self.disasters)
-=======
-        clone.disaster = copy.deepcopy(self.disaster)
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
         clone.events = []  # forks don't pollute the live log
         clone.platform_occupancy = copy.deepcopy(self.platform_occupancy)
         clone._next_freight_seq = self._next_freight_seq
@@ -221,7 +161,6 @@ class SimulationEngine:
     # ---------------- external actions ----------------
     def _incident_already_active(self, edge_id, incident_type=None):
         """Return True when this exact infrastructure incident is already active."""
-<<<<<<< HEAD
         for d in self.disasters:
             if not d.get("active"):
                 continue
@@ -273,55 +212,17 @@ class SimulationEngine:
         edge.blocked = True
         edge.incident_type = incident_type
         self.disasters.append({
-=======
-        if not getattr(self, "disaster", None):
-            return False
-        if not self.disaster.get("active"):
-            return False
-        active_edge = self.disaster.get("edge_id")
-        active_type = self.disaster.get("incident_type")
-        return active_edge == edge_id and (
-            incident_type is None or active_type == incident_type
-        )
-
-    def trigger_disaster(self, edge_id: str = DISASTER_EDGE_ID,
-                          duration_min: float = DISASTER_DURATION_MIN,
-                          silent: bool = False,
-                          incident_type: str = "flood"):
-
-        if self._incident_already_active(edge_id, incident_type):
-
-            self._log(f"Incident already active on {edge_id}; duplicate trigger ignored.", "warning")
-
-            return {"ok": False, "duplicate": True, "edge_id": edge_id, "incident_type": incident_type}
-
-        """Block a synthetic track section and let the routing engine react."""
-        if self.disaster["active"]:
-            return False
-        endpoints = self._edge_endpoints(edge_id)
-        edge = find_edge(self.edges, *endpoints)
-        if edge is None:
-            return False
-        incident_type = incident_type if incident_type in {"flood", "track_failure"} else "flood"
-        edge.blocked = True
-        self.disaster = {
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
             "active": True,
             "clear_at": self.sim_time + duration_min,
             "edge_id": edge_id,
             "incident_type": incident_type,
-<<<<<<< HEAD
         })
-=======
-        }
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
         if not silent:
             label = "FLOOD" if incident_type == "flood" else "TRACK FAILURE"
             self._log(f"⚠ {label} — {self._edge_label(edge_id)} is BLOCKED.", "critical")
         self._apply_blocked_edge_safety(edge)
         self._proactive_route_audit()
 
-<<<<<<< HEAD
         depot_id = self.emergency_depot_id
         candidates = [
             path for target in (edge.from_id, edge.to_id)
@@ -333,17 +234,6 @@ class SimulationEngine:
         relief = Train(id=f"{relief_prefix}-{300 + self._next_freight_seq}", type="emergency",
                        route=route, speed=0.14, dep_tick=self.tick_count)
         relief.home_terminal = depot_id
-=======
-        candidates = [
-            path for target in (edge.from_id, edge.to_id)
-            if (path := find_alt_path(self.edges, EMERGENCY_DEPOT_ID, target,
-                                      avoid_edge_id=edge.id, avoid_blocked=True))
-        ]
-        route = min(candidates, key=len) if candidates else [EMERGENCY_DEPOT_ID, edge.to_id]
-        relief = Train(id=f"E-{300 + self._next_freight_seq}", type="emergency",
-                       route=route, speed=0.14, dep_tick=self.tick_count)
-        relief.home_terminal = EMERGENCY_DEPOT_ID
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
         self._next_freight_seq += 1
         self.trains.append(relief)
         self.routing_stats["routes_calculated"] += 1
@@ -356,7 +246,6 @@ class SimulationEngine:
                 f"{self._station_name(route[-1])}" + (f" via {via}." if via else "."),
                 "emergency",
             )
-<<<<<<< HEAD
         return {"ok": True, "edge_id": edge_id, "incident_type": incident_type, "relief_train": relief.id}
 
     def control_track_multi(self, edge_ids: List[str], action: str, duration_min: float = 42) -> Dict:
@@ -366,9 +255,6 @@ class SimulationEngine:
         results = [self.control_track(eid, action, duration_min) for eid in edge_ids]
         ok = all(r.get("ok") for r in results)
         return {"ok": ok, "results": results}
-=======
-        return True
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
 
     def control_track(self, edge_id: str, action: str, duration_min: float = 42) -> Dict:
         """Dispatcher infrastructure authority for the synthetic network."""
@@ -378,20 +264,12 @@ class SimulationEngine:
         action = action.lower().strip()
         if action in {"block", "flood", "track_failure", "failure"}:
             incident_type = "flood" if action == "flood" else "track_failure"
-<<<<<<< HEAD
             if self._incident_already_active(edge_id):
                 return {"ok": False, "error": f"{edge_id} already has an active incident", "edge_id": edge_id}
             edge.blocked = True
             edge.incident_type = incident_type
             self.disasters.append({"active": True, "clear_at": self.sim_time + max(1, duration_min),
                              "edge_id": edge_id, "incident_type": incident_type})
-=======
-            if self.disaster.get("active") and self.disaster.get("edge_id") != edge_id:
-                return {"ok": False, "error": "Another infrastructure incident is already active"}
-            edge.blocked = True
-            self.disaster = {"active": True, "clear_at": self.sim_time + max(1, duration_min),
-                             "edge_id": edge_id, "incident_type": incident_type}
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
             label = "FLOOD" if incident_type == "flood" else "TRACK FAILURE"
             self._log(f"⚠ {label} — {self._edge_label(edge_id)} is BLOCKED by dispatcher command.", "critical")
             self._apply_blocked_edge_safety(edge)
@@ -399,13 +277,8 @@ class SimulationEngine:
             return {"ok": True, "action": incident_type, "edge_id": edge_id}
         if action == "clear":
             edge.blocked = False
-<<<<<<< HEAD
             edge.incident_type = ""
             self.disasters = [d for d in self.disasters if d.get("edge_id") != edge_id]
-=======
-            if self.disaster.get("edge_id") == edge_id:
-                self.disaster = {"active": False, "clear_at": None, "edge_id": None, "incident_type": None}
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
             self._log(f"TRACK CLEAR — {self._edge_label(edge_id)} returned to service.", "info")
             return {"ok": True, "action": "clear", "edge_id": edge_id}
         return {"ok": False, "error": "Unknown track action"}
@@ -461,17 +334,11 @@ class SimulationEngine:
                 continue
 
 
-<<<<<<< HEAD
     def _forward_alt_path(self, edges, start, destination, avoid_edge_id, already_visited, train_type="passenger"):
-=======
-    def _forward_alt_path(self, edges, start, destination, avoid_edge_id, already_visited,
-                          exclude_freight_only=False, min_load_capacity=None, live_load=None):
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
         """Find a detour that doesn't send the train backward through ground
         it has already covered, when that's possible; otherwise fall back to
         an unrestricted search so the train is never stranded.
 
-<<<<<<< HEAD
         train_type gates dedicated freight-only corridors under NORMAL
         operation: passenger services are not auto-routed onto them day to
         day, freight and emergency trains may use them freely. This method
@@ -519,28 +386,6 @@ class SimulationEngine:
                 "warning",
             )
         return emergency
-=======
-        min_load_capacity/live_load: pass these for a freight train so a
-        detour is never proposed onto a track that doesn't currently have
-        enough spare tonnage capacity for it -- a diverted freight working
-        needs the same tonnage guarantee a fresh dispatch gets.
-        """
-        forward = find_alt_path(
-            edges, start, destination,
-            avoid_edge_id=avoid_edge_id, avoid_blocked=True,
-            avoid_node_ids=already_visited,
-            exclude_freight_only=exclude_freight_only,
-            min_load_capacity=min_load_capacity, live_load=live_load,
-        )
-        if forward:
-            return forward
-        return find_alt_path(
-            edges, start, destination,
-            avoid_edge_id=avoid_edge_id, avoid_blocked=True,
-            exclude_freight_only=exclude_freight_only,
-            min_load_capacity=min_load_capacity, live_load=live_load,
-        )
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
 
     def _apply_blocked_edge_safety(self, edge):
         """Immediately enforce a blocked section in train state.
@@ -578,14 +423,7 @@ class SimulationEngine:
                     self.edges, frm, tr.route[-1],
                     avoid_edge_id=edge.id,
                     already_visited=set(tr.route[:tr.route_idx]),
-<<<<<<< HEAD
                     train_type=tr.type,
-=======
-                    exclude_freight_only=self._exclude_freight_only_for(tr),
-                    min_load_capacity=(tr.quantity if (tr.type == "freight" and tr.quantity > 0) else None),
-                    live_load=(self._live_edge_loads(exclude_train_id=tr.id)
-                              if (tr.type == "freight" and tr.quantity > 0) else None),
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
                 )
                 if alt and len(alt) > 1:
                     tr.route = tr.route[:tr.route_idx + 1] + alt[1:]
@@ -629,14 +467,7 @@ class SimulationEngine:
             alt = self._forward_alt_path(
                 self.edges, frm, tr.route[-1], avoid_edge_id=edge.id,
                 already_visited=set(tr.route[:tr.route_idx]),
-<<<<<<< HEAD
                 train_type=tr.type,
-=======
-                exclude_freight_only=self._exclude_freight_only_for(tr),
-                min_load_capacity=(tr.quantity if (tr.type == "freight" and tr.quantity > 0) else None),
-                live_load=(self._live_edge_loads(exclude_train_id=tr.id)
-                          if (tr.type == "freight" and tr.quantity > 0) else None),
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
             )
             if alt and len(alt) > 1:
                 tr.route = tr.route[:tr.route_idx + 1] + alt[1:]
@@ -656,7 +487,6 @@ class SimulationEngine:
     def add_freight_order(self, origin: str, destination: str, cargo: str, quantity: float):
         """Spawns freight train(s) fulfilling a business shipment request.
 
-<<<<<<< HEAD
         An order that fits within what the route can carry in one working
         (its tightest per-slot track rating) is dispatched as a single
         train, same as before. An order that exceeds that -- e.g. 1000t
@@ -743,91 +573,11 @@ class SimulationEngine:
         reusable = next((t for t in self.trains if t.type == "freight"
                          and t.status == "available"
                          and t.route[t.route_idx] == path[0]), None)
-=======
-        Every candidate route is checked against each track's *currently
-        available* tonnage capacity (Edge.max_load minus tonnage already
-        committed to it by freight in transit right now) before it is
-        offered -- a track that doesn't have enough spare capacity for this
-        shipment is treated as unusable for it, exactly like a blocked
-        track, so the pathfinder routes around it onto an alternate track
-        instead of handing a train an assignment it can never carry. This
-        applies to every tonnage-limited track in the network, not just one
-        specific section.
-
-        If the full shipment can't fit as one train on any route, the order
-        is automatically split across up to MAX_SPLIT smaller workings sized
-        to what the best available route can actually carry right now. If
-        even a heavily split shipment still can't fit anywhere, the order is
-        rejected outright rather than silently spawning a train that would
-        sit deadlocked forever.
-        """
-        if quantity <= 0:
-            raise ValueError("Shipment quantity must be greater than zero")
-
-        live_load = self._live_edge_loads()
-
-        base_path = find_alt_path(self.edges, origin, destination, avoid_edge_id="__none__", avoid_blocked=True)
-        if not base_path:
-            raise ValueError(f"No safe route from {origin} to {destination}")
-
-        MAX_SPLIT = 4
-        n, path = 1, None
-        for candidate_n in range(1, MAX_SPLIT + 1):
-            per_train_qty = quantity / candidate_n
-            candidate_path = find_alt_path(self.edges, origin, destination, avoid_edge_id="__none__",
-                                           avoid_blocked=True, min_load_capacity=per_train_qty,
-                                           live_load=live_load)
-            if candidate_path:
-                n, path = candidate_n, candidate_path
-                break
-
-        if path is None:
-            bottleneck = path_bottleneck_load(self.edges, base_path, live_load=live_load)
-            cap_msg = (f" The heaviest single working any route can carry right now is "
-                      f"{int(bottleneck)}t.") if bottleneck else ""
-            raise ValueError(
-                f"{quantity:g}t {cargo} shipment {origin}\u2192{destination} rejected: no route has enough "
-                f"spare track capacity to carry it, even split across {MAX_SPLIT} trains.{cap_msg}"
-            )
-
-        train_ids = []
-        remaining = quantity
-        for i in range(n):
-            share = round(quantity / n, 1) if i < n - 1 else round(remaining, 1)
-            remaining -= quantity / n
-            train_ids.append(self._spawn_or_reuse_freight(origin, path, cargo, share))
-
-        self.routing_stats["routes_calculated"] += n
-        self.routing_stats["route_requests"] += n
-        self.routing_stats["safe_routes"] += n
-
-        arrow = "\u2192"
-        route_str = f" {arrow} ".join(path)
-        if n == 1:
-            service_label = next((t.service_id for t in self.trains if t.id == train_ids[0]), train_ids[0])
-            self._log(f"Freight order accepted: {quantity:g}t {cargo} {origin}{arrow}{destination}. "
-                      f"Working {service_label} scheduled via {route_str}.", "freight")
-        else:
-            labels = [next((t.service_id for t in self.trains if t.id == tid), tid) for tid in train_ids]
-            labels_str = ', '.join(labels)
-            self._log(f"Freight order split: {quantity:g}t {cargo} {origin}{arrow}{destination} exceeds the "
-                      f"route's tonnage limit as a single working \u2014 dispatched as {n} workings "
-                      f"({labels_str}) via {route_str}.", "freight")
-        return train_ids
-
-    def _spawn_or_reuse_freight(self, origin: str, path: List[str], cargo: str, quantity: float) -> str:
-        """Assigns one freight working (part of an order, or a whole one) to an
-        available train at `origin`, or spawns a new physical train if none is free."""
-        reusable = next((t for t in self.trains if t.type == "freight"
-                         and t.status == "available"
-                         and t.route[t.route_idx] == origin), None)
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
         if reusable:
             reusable.route = path
             reusable.base_route = list(path)
             reusable.route_idx = 0
             reusable.progress = 0.0
-<<<<<<< HEAD
             reusable.service_id = self._next_working_number(reusable)
             reusable.status = "scheduled"
             reusable.started = False
@@ -848,24 +598,6 @@ class SimulationEngine:
         self.routing_stats["routes_calculated"] += 1
         self.routing_stats["route_requests"] += 1
         self.routing_stats["safe_routes"] += 1
-=======
-            reusable.cargo = cargo
-            reusable.quantity = quantity
-            reusable.service_id = self._next_working_number(reusable)
-            reusable.status = "scheduled"
-            reusable.started = False
-            reusable.dep_tick = self.tick_count
-            reusable.returning_home = False
-            reusable.manual_route = False
-            reusable.rerouted = False
-            return reusable.id
-        train_id = f"F-{300 + self._next_freight_seq}"
-        self._next_freight_seq += 1
-        train = Train(id=train_id, type="freight", route=path, speed=0.10, dep_tick=self.tick_count,
-                     cargo=cargo, quantity=quantity)
-        train.home_terminal = origin
-        self.trains.append(train)
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
         return train_id
 
     def change_train_route(self, train_id: str, destination: str, via: Optional[List[str]] = None) -> Dict:
@@ -882,37 +614,14 @@ class SimulationEngine:
         current = tr.route[tr.route_idx]
         via = via or []
         waypoints = [current] + [v for v in via if v != current] + [destination]
-<<<<<<< HEAD
-=======
-        # A manual reroute for a loaded freight working must respect the same
-        # tonnage rules as automatic dispatch -- otherwise a dispatcher could
-        # send a heavy shipment onto a track it will just sit stuck at.
-        min_load_capacity = tr.quantity if (tr.type == "freight" and tr.quantity > 0) else None
-        live_load = self._live_edge_loads(exclude_train_id=tr.id) if min_load_capacity else None
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
         # Validate every waypoint and choose shortest safe paths between them.
         full = [waypoints[0]]
         for a,b in zip(waypoints, waypoints[1:]):
             if a not in {st.id for st in self.stations} or b not in {st.id for st in self.stations}:
                 return {"ok": False, "error": "Invalid waypoint"}
             segment = find_alt_path(self.edges, a, b, avoid_edge_id="__none__", avoid_blocked=True,
-<<<<<<< HEAD
                                     avoid_freight_only=(tr.type not in ("freight", "emergency")))
             if not segment:
-=======
-                                    exclude_freight_only=self._exclude_freight_only_for(tr),
-                                    min_load_capacity=min_load_capacity, live_load=live_load)
-            if not segment:
-                if min_load_capacity:
-                    bottleneck = path_bottleneck_load(self.edges,
-                                                       find_alt_path(self.edges, a, b, avoid_edge_id="__none__",
-                                                                     avoid_blocked=True) or [a, b],
-                                                       live_load=live_load)
-                    cap_msg = (f" Heaviest working any track between them can carry right now is "
-                              f"{int(bottleneck)}t.") if bottleneck else ""
-                    return {"ok": False, "error": f"No route from {a} to {b} has enough spare track "
-                                                  f"capacity for {tr.quantity:g}t.{cap_msg}"}
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
                 return {"ok": False, "error": f"No safe route from {a} to {b}"}
             full.extend(segment[1:])
         tr.route = full
@@ -942,14 +651,6 @@ class SimulationEngine:
             return False
 
         # Continue the same service pattern back toward the home terminal.
-<<<<<<< HEAD
-=======
-        # A freight turnaround still carries the same tonnage, so the next
-        # working must respect current track loading too -- otherwise it
-        # could be formed straight onto a track it can't actually get onto.
-        min_load_capacity = tr.quantity if (tr.type == "freight" and tr.quantity > 0) else None
-        live_load = self._live_edge_loads(exclude_train_id=tr.id) if min_load_capacity else None
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
         target = tr.home_terminal
         if origin == target:
             # At home: resume the original outward working.
@@ -957,22 +658,12 @@ class SimulationEngine:
             if not route or route[0] != origin:
                 route = find_alt_path(self.edges, origin, tr.base_route[-1] if tr.base_route else origin,
                                       avoid_edge_id="__none__", avoid_blocked=True,
-<<<<<<< HEAD
                                       avoid_freight_only=(tr.type not in ("freight", "emergency"))) or [origin]
-=======
-                                      exclude_freight_only=self._exclude_freight_only_for(tr),
-                                      min_load_capacity=min_load_capacity, live_load=live_load) or [origin]
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
         else:
             # At the destination, use a safe path back to the home terminal.
             route = find_alt_path(self.edges, origin, target,
                                   avoid_edge_id="__none__", avoid_blocked=True,
-<<<<<<< HEAD
                                   avoid_freight_only=(tr.type not in ("freight", "emergency")))
-=======
-                                  exclude_freight_only=self._exclude_freight_only_for(tr),
-                                  min_load_capacity=min_load_capacity, live_load=live_load)
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
         if not route or len(route) < 2:
             tr.status = "available"
             tr.returning_home = False
@@ -1001,12 +692,9 @@ class SimulationEngine:
         tr.waiting_reason = ""
         tr.auto_routing_attempts = 0
         tr.safety_hold = False
-<<<<<<< HEAD
         if tr.type == "freight":
             tr.cargo = ""
             tr.quantity = 0.0
-=======
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
         edge_lengths = {(e.from_id, e.to_id): e.length for e in self.edges}
         edge_lengths.update({(e.to_id, e.from_id): e.length for e in self.edges})
         travel = sum(edge_lengths.get((a, b), 0) / max(tr.speed, 0.01) for a, b in zip(route, route[1:]))
@@ -1024,7 +712,6 @@ class SimulationEngine:
         self.routing_stats["safe_routes"] += 1
         return True
 
-<<<<<<< HEAD
     def _assign_freight_load(self, tr: Train):
         """Randomly load a freight working with goods when it departs.
         Only called for freight trains that don't already have an explicit
@@ -1049,8 +736,6 @@ class SimulationEngine:
             "freight",
         )
 
-=======
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
     def _finish_working(self, tr: Train, final_station: str):
         """Handle completion of one working without removing the physical train."""
         self._release_platform(final_station, tr.id)
@@ -1063,12 +748,7 @@ class SimulationEngine:
             # Emergency consists return to their designated depot, then remain available.
             if final_station != tr.home_terminal and not tr.returning_home:
                 back = find_alt_path(self.edges, final_station, tr.home_terminal,
-<<<<<<< HEAD
                                      avoid_edge_id="__none__", avoid_blocked=True)
-=======
-                                     avoid_edge_id="__none__", avoid_blocked=True,
-                                     exclude_freight_only=self._exclude_freight_only_for(tr))
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
                 if back and len(back) > 1:
                     tr.route = back
                     tr.route_idx = 0
@@ -1089,7 +769,6 @@ class SimulationEngine:
             )
             return
 
-<<<<<<< HEAD
         if tr.type == "freight":
             # A freight working is a one-shot delivery for a specific order:
             # once it arrives it does NOT automatically form a new working
@@ -1116,9 +795,6 @@ class SimulationEngine:
             return
 
         # Passenger: never disappears. Form a new working for the same consist.
-=======
-        # Passenger/freight: never disappear. Form a new working for the same consist.
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
         self._start_next_service_working(tr, final_station)
 
     # ---------------- dispatcher controls ----------------
@@ -1138,65 +814,6 @@ class SimulationEngine:
     def _junction_available(self, station_id: str) -> bool:
         return self.junction_locks.get(station_id, 0) <= self.tick_count
 
-<<<<<<< HEAD
-=======
-    # ---------------- freight-only corridors & tonnage limits ----------------
-    def _emergency_active(self) -> bool:
-        """True while an infrastructure incident (flood/track failure) is live."""
-        return bool(self.disaster.get("active"))
-
-    def _freight_track_allowed(self, tr: Train) -> bool:
-        """Freight-only corridors are normally reserved for freight; passenger
-        and emergency services may use them as a safety valve while an
-        infrastructure emergency is active."""
-        return tr.type == "freight" or self._emergency_active()
-
-    def _exclude_freight_only_for(self, tr: Train) -> bool:
-        """Whether route search for this train must steer clear of freight-only
-        corridors right now. Convenience wrapper for find_alt_path() callers."""
-        return not self._freight_track_allowed(tr)
-
-    def _edge_freight_load(self, edge: Edge, exclude_train_id: Optional[str] = None) -> float:
-        """Cumulative tonnage of freight trains currently occupying this edge."""
-        total = 0.0
-        for tid in edge.occupied_by:
-            if tid == exclude_train_id:
-                continue
-            t = next((x for x in self.trains if x.id == tid), None)
-            if t and t.type == "freight":
-                total += t.quantity
-        return total
-
-    def _live_edge_loads(self, exclude_train_id: Optional[str] = None) -> Dict[str, float]:
-        """Snapshot of {edge_id: tonnes already committed} across the whole
-        network right now. Feed this into find_alt_path's live_load param so
-        route planning steers freight away from a track that's currently too
-        full for a new shipment, not just one whose empty-track ceiling is
-        too low for it."""
-        return {e.id: self._edge_freight_load(e, exclude_train_id=exclude_train_id) for e in self.edges}
-
-    def _edge_admission_reason(self, tr: Train, edge: Edge) -> str:
-        """Why `tr` cannot (yet) enter `edge`, for waiting/logging purposes."""
-        if edge.freight_only and not self._freight_track_allowed(tr):
-            return "freight_only"
-        if (tr.type == "freight" and edge.max_load > 0
-                and self._edge_freight_load(edge, exclude_train_id=tr.id) + tr.quantity > edge.max_load):
-            return "load_limit"
-        return "congestion"
-
-    def _may_enter_edge(self, tr: Train, edge: Edge) -> bool:
-        """Full physical admission check: track-count capacity, freight-only
-        designation, and (for freight) the segment's tonnage ceiling."""
-        if not edge.has_room(tr.id):
-            return False
-        if edge.freight_only and not self._freight_track_allowed(tr):
-            return False
-        if tr.type == "freight" and edge.max_load > 0 and tr.id not in edge.occupied_by:
-            if self._edge_freight_load(edge, exclude_train_id=tr.id) + tr.quantity > edge.max_load:
-                return False
-        return True
-
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
     def _lock_junction(self, station_id: str):
         if station_id in JUNCTION_STATION_IDS:
             self.junction_locks[station_id] = self.tick_count + JUNCTION_LOCK_TICKS
@@ -1229,47 +846,24 @@ class SimulationEngine:
             return None
         destination = tr.route[-1]
 
-<<<<<<< HEAD
         avoid_freight_only = tr.type not in ("freight", "emergency")
         states = []
         for e in self.edges:
             if avoid_freight_only and e.freight_only:
                 continue
-=======
-        states = []
-        for e in self.edges:
-            # Freight-only corridors and (for freight trains) a full tonnage
-            # ceiling are unusable by this specific train right now -- treat
-            # them exactly like a blocked edge so the router steers around
-            # them instead of proposing a route it can't actually take.
-            unusable = (
-                (e.freight_only and not self._freight_track_allowed(tr))
-                or (tr.type == "freight" and e.max_load > 0
-                    and self._edge_freight_load(e, exclude_train_id=tr.id) + tr.quantity > e.max_load)
-            )
-            effective_blocked = e.blocked or unusable
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
             states.append(EdgeState(
                 src=e.from_id, dst=e.to_id, distance=e.length,
                 occupancy=len(e.occupied_by), capacity=e.capacity,
                 delay_min=max(0.0, len(e.occupied_by) - max(0, e.capacity - 1)) * 2.0,
                 risk=1.0 if e.blocked else 0.0,
-<<<<<<< HEAD
                 blocked=e.blocked,
-=======
-                blocked=effective_blocked,
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
             ))
             states.append(EdgeState(
                 src=e.to_id, dst=e.from_id, distance=e.length,
                 occupancy=len(e.occupied_by), capacity=e.capacity,
                 delay_min=max(0.0, len(e.occupied_by) - max(0, e.capacity - 1)) * 2.0,
                 risk=1.0 if e.blocked else 0.0,
-<<<<<<< HEAD
                 blocked=e.blocked,
-=======
-                blocked=effective_blocked,
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
             ))
 
         result = find_best_route(states, frm, destination, RouteWeights(
@@ -1396,14 +990,7 @@ class SimulationEngine:
                 self.edges, current, destination,
                 avoid_edge_id=blocked_ahead.id,
                 already_visited=set(tr.route[:splice_idx]),
-<<<<<<< HEAD
                 train_type=tr.type,
-=======
-                exclude_freight_only=self._exclude_freight_only_for(tr),
-                min_load_capacity=(tr.quantity if (tr.type == "freight" and tr.quantity > 0) else None),
-                live_load=(self._live_edge_loads(exclude_train_id=tr.id)
-                          if (tr.type == "freight" and tr.quantity > 0) else None),
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
             )
 
             if alt and len(alt) > 1 and alt != tr.route[splice_idx:]:
@@ -1427,7 +1014,6 @@ class SimulationEngine:
                     "reroute",
                 )
             else:
-<<<<<<< HEAD
                 # No safe alternative yet, but the block is further down the
                 # route than the train's current leg -- it is not in danger
                 # right now, so leave it running. _proactive_dispatch_check
@@ -1438,17 +1024,6 @@ class SimulationEngine:
                     f"NOTICE — {tr.service_id}: blocked {blocked_ahead.id} is "
                     f"ahead with no detour yet. Continuing toward last safe platform.",
                     "warning",
-=======
-                # No safe alternative. Hold before the hazard.
-                tr.status = "waiting"
-                tr.waiting_reason = "blocked_ahead"
-                if tr.waiting_since_tick <= 0:
-                    tr.waiting_since_tick = self.tick_count
-                self._log(
-                    f"ROUTE HOLD — {tr.service_id}: blocked {blocked_ahead.id} "
-                    f"is ahead and no safe alternative exists.",
-                    "critical",
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
                 )
 
     # ---------------- core tick ----------------
@@ -1516,14 +1091,7 @@ class SimulationEngine:
                     self.edges, frm, destination,
                     avoid_edge_id=current_block.id,
                     already_visited=set(tr.route[:tr.route_idx]),
-<<<<<<< HEAD
                     train_type=tr.type,
-=======
-                    exclude_freight_only=self._exclude_freight_only_for(tr),
-                    min_load_capacity=(tr.quantity if (tr.type == "freight" and tr.quantity > 0) else None),
-                    live_load=(self._live_edge_loads(exclude_train_id=tr.id)
-                              if (tr.type == "freight" and tr.quantity > 0) else None),
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
                 ) if frm and destination else None
 
                 if alt and len(alt) > 1:
@@ -1578,14 +1146,7 @@ class SimulationEngine:
                         self.edges, current, destination,
                         avoid_edge_id=ahead.id,
                         already_visited=set(tr.route[:splice_idx]),
-<<<<<<< HEAD
                         train_type=tr.type,
-=======
-                        exclude_freight_only=self._exclude_freight_only_for(tr),
-                        min_load_capacity=(tr.quantity if (tr.type == "freight" and tr.quantity > 0) else None),
-                        live_load=(self._live_edge_loads(exclude_train_id=tr.id)
-                                  if (tr.type == "freight" and tr.quantity > 0) else None),
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
                     )
                 if alt and len(alt) > 1 and alt != tr.route[splice_idx:]:
                     # Preserve the already-traveled prefix (and the leg in
@@ -1614,7 +1175,6 @@ class SimulationEngine:
                     )
                     return False
 
-<<<<<<< HEAD
             # No safe alternative exists yet, but the block is still further
             # down the route than the leg the train is currently on -- it is
             # not in any danger right now. Let it keep running normally; it
@@ -1637,14 +1197,6 @@ class SimulationEngine:
                     "warning",
                 )
             return True
-=======
-            # No safe alternative. Hold at the current safe position.
-            tr.status = "waiting"
-            tr.waiting_reason = "blocked_ahead"
-            if tr.waiting_since_tick <= 0:
-                tr.waiting_since_tick = self.tick_count
-            return False
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
 
         # A safety hold can only be released by infrastructure becoming safe.
         if tr.safety_hold:
@@ -1686,21 +1238,14 @@ class SimulationEngine:
                 else:
                     continue
 
-<<<<<<< HEAD
             if tr.status in ("available", "held", "completed"):
-=======
-            if tr.status in ("available", "held"):
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
                 continue
 
             if not tr.started:
                 if self.tick_count >= tr.dep_tick:
                     tr.started = True
-<<<<<<< HEAD
                     if tr.type == "freight" and tr.quantity <= 0:
                         self._assign_freight_load(tr)
-=======
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
                 else:
                     continue
 
@@ -1723,16 +1268,8 @@ class SimulationEngine:
                 # that's genuinely impossible do we leave it flagged.
                 healed = False
                 if not tr.manual_route and not tr.manual_hold:
-<<<<<<< HEAD
                     alt = find_alt_path(self.edges, frm, tr.route[-1], avoid_edge_id="__none__", avoid_blocked=True,
                                         avoid_freight_only=(tr.type not in ("freight", "emergency")))
-=======
-                    heal_min_load = tr.quantity if (tr.type == "freight" and tr.quantity > 0) else None
-                    alt = find_alt_path(self.edges, frm, tr.route[-1], avoid_edge_id="__none__", avoid_blocked=True,
-                                       exclude_freight_only=self._exclude_freight_only_for(tr),
-                                       min_load_capacity=heal_min_load,
-                                       live_load=self._live_edge_loads(exclude_train_id=tr.id) if heal_min_load else None)
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
                     if alt and len(alt) > 1:
                         tr.route = tr.route[:tr.route_idx + 1] + alt[1:]
                         tr.rerouted = True
@@ -1778,18 +1315,10 @@ class SimulationEngine:
                     tr.status = "dwelling"
                     continue
 
-<<<<<<< HEAD
                 if not edge.has_room(tr.id):
                     pending_edges.setdefault(edge.id, []).append(tr)
                     self._set_waiting(tr, "congestion", delta)
                     self._try_auto_reroute_waiting(tr, "congestion")
-=======
-                if not self._may_enter_edge(tr, edge):
-                    pending_edges.setdefault(edge.id, []).append(tr)
-                    reason = self._edge_admission_reason(tr, edge)
-                    self._set_waiting(tr, reason, delta)
-                    self._try_auto_reroute_waiting(tr, reason)
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
                     continue
 
                 # Final pre-departure safety check.
@@ -1898,11 +1427,7 @@ class SimulationEngine:
                         edge = next((e for e in self.edges if e.id == resource_id), None)
                         if edge is None or edge.blocked:
                             continue
-<<<<<<< HEAD
                         if not edge.has_room(winner.id):
-=======
-                        if not self._may_enter_edge(winner, edge):
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
                             continue
                         # Final safety gate before resource grant.
                         if not self._proactive_dispatch_check(winner):
@@ -1922,7 +1447,6 @@ class SimulationEngine:
         self._enforce_blocked_sections()
 
     def _maybe_clear_disaster(self):
-<<<<<<< HEAD
         """Clear any incidents whose timer has elapsed. Several may be due on
         the same tick since multiple sections can be down simultaneously.
 
@@ -1967,24 +1491,6 @@ class SimulationEngine:
 
         if hasattr(self, "_safety_logged"):
             self._safety_logged.clear()
-=======
-        if self.disaster["active"] and self.sim_time >= self.disaster["clear_at"]:
-            edge = find_edge(self.edges, *self._edge_endpoints(self.disaster["edge_id"]))
-            if edge:
-                edge.blocked = False
-            label = self._edge_label(self.disaster["edge_id"])
-            self.disaster = {"active": False, "clear_at": None, "edge_id": None, "incident_type": None}
-            for tr in self.trains:
-                frm, to = tr.current_leg()
-                if tr.safety_hold and frm and to and edge and edge.connects(frm, to):
-                    tr.safety_hold = False
-                    tr.status = "running" if tr.progress > 0.001 else ("scheduled" if not tr.started else "waiting")
-                    tr.waiting_since_tick = 0
-                    tr.waiting_reason = ""
-            if hasattr(self, "_safety_logged"):
-                self._safety_logged.clear()
-            self._log(f"Track {label} cleared. Direct service restored.", "info")
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
 
     # ---------------- platform helpers ----------------
     def _dwell_ticks(self, train_type: str) -> int:
@@ -2038,7 +1544,6 @@ class SimulationEngine:
                 ids.append(tr.id)
         return ids
 
-<<<<<<< HEAD
     def _recompute_freight_loads(self):
         """Live tonnage currently in transit on each track segment, derived
         from the freight trains physically occupying it right now. Recomputed
@@ -2055,12 +1560,6 @@ class SimulationEngine:
         self._recompute_freight_loads()
         total_delay = sum(t.delay for t in self.trains)
         counts = {"running": 0, "waiting": 0, "dwelling": 0, "arrived": 0, "held": 0, "scheduled": 0, "returning": 0, "available": 0, "completed": 0}
-=======
-    # ---------------- serialization ----------------
-    def to_dict(self) -> Dict:
-        total_delay = sum(t.delay for t in self.trains)
-        counts = {"running": 0, "waiting": 0, "dwelling": 0, "arrived": 0, "held": 0, "scheduled": 0, "returning": 0, "available": 0}
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
         for t in self.trains:
             key = t.status if t.started else "scheduled"
             counts[key] = counts.get(key, 0) + 1
@@ -2086,7 +1585,6 @@ class SimulationEngine:
         routing["freight_workings"] = sum(t.completed_services for t in self.trains if t.type == "freight")
         routing["emergency_missions"] = sum(t.completed_services for t in self.trains if t.type == "emergency")
         return {
-<<<<<<< HEAD
             "server_id": self.server_id,
             "server_name": self.server_name,
             "server_code": self.server_code,
@@ -2120,21 +1618,6 @@ class SimulationEngine:
             # place in case any future code path still marks a train
             # "completed", so it can't silently reappear stuck in the list.
             "trains": [t.to_dict() for t in self.trains if t.status != "completed"],
-=======
-            "sim_time": self.sim_time, "clock": fmt_clock(self.sim_time),
-            "running": self.running, "speed_mult": self.speed_mult,
-            "optimization_on": self.optimization_on, "disaster": self.disaster,
-            "total_delay": round(total_delay, 1), "on_time_pct": punctuality,
-            "completed_arrivals": completed_count,
-            "routing": routing,
-            "counts": counts, "junction_locks": self.junction_locks,
-            "junction_signal": {
-                sid: (self.junction_locks.get(sid, 0) > self.tick_count) for sid in JUNCTION_STATION_IDS
-            },
-            "stations": [s.to_dict() for s in self.stations],
-            "edges": [dict(e.to_dict(), freight_load=round(self._edge_freight_load(e), 1)) for e in self.edges],
-            "trains": [t.to_dict() for t in self.trains],
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
             "service_stats": {
                 "completed_workings": sum(t.completed_services for t in self.trains),
                 "passenger_workings": sum(t.completed_services for t in self.trains if t.type == "passenger"),

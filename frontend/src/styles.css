@@ -80,6 +80,11 @@ h3{margin:2px 0 0;font:600 19px "Barlow Condensed";letter-spacing:.35px}.legend-
 /* Network */
 .network-card{min-width:0;overflow:visible}.network-head{padding-bottom:10px}.map-hint{padding:7px 14px;background:#0a141e;border-bottom:1px solid var(--line);font:8px "IBM Plex Mono";color:var(--muted)}
 .map-stage{position:relative}
+.map-zoom-controls{display:flex;align-items:center;gap:6px;margin:0 0 8px;padding:6px 8px;background:#0c1822;border:1px solid #1c2c3a;border-radius:6px;width:fit-content}
+.map-zoom-controls button{background:#152331;color:#dfe9ef;border:1px solid #2a3d4d;border-radius:4px;width:26px;height:26px;font-size:14px;line-height:1;cursor:pointer}
+.map-zoom-controls button:hover{background:#1c2f3f}
+.map-zoom-controls .map-zoom-fit{width:auto;padding:0 10px;font-size:11px;letter-spacing:.03em}
+.map-zoom-level{font-size:11px;color:#8fa3b3;min-width:38px;text-align:center}
 .rail-svg{display:block;width:100%;height:auto;min-height:500px;background:#08111a}
 .track-popup{position:absolute;z-index:6;width:250px;background:linear-gradient(180deg,#101c28,#0b141d);border:1px solid #2c4256;border-radius:9px;box-shadow:0 18px 40px rgba(0,0,0,.45);font-family:"IBM Plex Mono";overflow:hidden}
 .track-popup-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:10px 10px 8px;border-bottom:1px solid var(--line)}
@@ -143,7 +148,6 @@ h3{margin:2px 0 0;font:600 19px "Barlow Condensed";letter-spacing:.35px}.legend-
 @media(max-width:1250px){.controls{justify-content:flex-start}.control-grid{grid-template-columns:1fr}}
 @media(max-width:1000px){.app-shell{grid-template-columns:1fr;width:min(100% - 20px,1720px)}.sidebar{position:relative;top:0;flex-direction:row;align-items:center;overflow-x:auto;gap:10px}.sidebar .brand{padding:0 12px 0 0;margin:0;border-bottom:none;border-right:1px solid var(--line)}.sidebar-nav{flex-direction:row}.nav-item{flex:none;white-space:nowrap}.sidebar-status{display:none}.metrics-board{grid-template-columns:1fr 1fr}.bottom-grid{grid-template-columns:1fr}}
 @media(max-width:600px){.topbar{flex-direction:column;align-items:flex-start}.brand-sub{white-space:normal}.metrics-board{grid-template-columns:1fr 1fr}.route-form-row,.track-control{grid-template-columns:1fr}.track-control .route-apply{grid-column:auto}.incident-banner{grid-template-columns:32px 1fr}.incident-state{grid-column:2;justify-self:start}.rail-svg{min-height:340px}.network-footer{justify-content:flex-start}footer{flex-direction:column;gap:5px}}
-<<<<<<< HEAD
 
 
 /* Server selector / operational realm browser */
@@ -742,5 +746,278 @@ html[data-theme="light"] .freight-icon{background:#fbf2df;border-color:#d9bf86;c
 html[data-theme="light"] .freight-badge{background:#f8f0df;border-color:#dcc48e;color:#916c20}
 html[data-theme="light"] .freight-note{background:#f6f8fa}
 html[data-theme="light"] .freight-submit{background:#e7f5ed;color:#23734a;border-color:#9acbad}
-=======
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
+
+/* --- Real-geometry (Leaflet) map additions --- */
+.geo-map-wrap{position:relative;height:640px}
+.geo-leaflet-container{width:100%;height:100%;background:#0a141e;border-radius:0 0 10px 10px}
+.geo-overlay-svg{position:absolute;top:0;left:0;z-index:450;pointer-events:none}
+.geo-zoom-controls{position:absolute;z-index:500;top:10px;left:10px;margin:0}
+.geo-station-name{font-size:9px;pointer-events:none;fill:#cfe0ea;font-family:"IBM Plex Mono"}
+.geo-track-label{font-size:7px}
+.geo-train-code{font-size:9px}
+.leaflet-container{font-family:"IBM Plex Mono",monospace}
+html[data-theme="light"] .geo-leaflet-container{background:#eef2f5}
+
+/* --- Unified India map (landing screen) --- */
+.india-shell{display:flex;flex-direction:column;min-height:80vh}
+.india-map-card{flex:1;display:flex;flex-direction:column}
+.india-map-wrap{height:min(78vh,760px)}
+.india-map-loading{display:flex;align-items:center;justify-content:center;height:100%;color:var(--muted);font:11px "IBM Plex Mono";background:#0a141e;border-radius:0 0 10px 10px}
+.india-station-name{font-size:8px;pointer-events:none;fill:#cfe0ea;font-family:"IBM Plex Mono"}
+.india-zone-chip{display:flex;align-items:center;gap:7px;background:#0c1822ee;border:1px solid;border-radius:7px;padding:5px 9px;font-family:"IBM Plex Mono";white-space:nowrap;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+.india-zone-chip-icon{font-size:14px}
+.india-zone-chip-body{display:flex;flex-direction:column;line-height:1.25}
+.india-zone-chip-body strong{font-size:10px;color:#eaf2f7}
+.india-zone-chip-body span{font-size:8px;color:var(--muted)}
+.arcade-link{display:inline-flex;align-items:center;gap:5px;background:#152331;color:#dfe9ef;border:1px solid #2a3d4d;border-radius:5px;padding:4px 9px;font:8px "IBM Plex Mono";letter-spacing:.04em;cursor:pointer}
+.arcade-link:hover{background:#1c2f3f}
+.back-to-map{display:inline-flex;align-items:center;gap:6px;margin-right:10px}
+
+.india-search-control{position:absolute;z-index:500;top:10px;right:10px;width:min(320px,42vw)}
+.india-search-box{display:flex;align-items:center;gap:7px;background:#0c1822;border:1px solid #1c2c3a;border-radius:6px;padding:7px 10px;color:var(--muted)}
+.india-search-box input{flex:1;background:transparent;border:none;outline:none;color:#eaf2f7;font:11px "IBM Plex Mono"}
+.india-search-box button{background:transparent;border:none;color:var(--muted);cursor:pointer;display:flex}
+.india-search-results{margin-top:6px;background:#0c1822;border:1px solid #1c2c3a;border-radius:6px;overflow:hidden;max-height:260px;overflow-y:auto}
+.india-search-result{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;background:transparent;border:none;border-bottom:1px solid #16232f;color:#eaf2f7;font:11px "IBM Plex Mono";cursor:pointer;text-align:left}
+.india-search-result:last-child{border-bottom:none}
+.india-search-result:hover{background:#152331}
+.india-search-kind{font-size:8px;padding:2px 5px;border-radius:3px;background:#1c2f3f;color:#8fb3c7;letter-spacing:.04em}
+.india-search-kind.zone{background:#2a2140;color:#c3aef0}
+.india-search-label{flex:1}
+.india-search-sub{color:var(--muted);font-size:9px}
+html[data-theme="light"] .india-map-loading{background:#eef2f5}
+html[data-theme="light"] .india-zone-chip{background:#ffffffee}
+html[data-theme="light"] .india-zone-chip-body strong{color:#16232f}
+html[data-theme="light"] .india-search-box,html[data-theme="light"] .india-search-results{background:#fff;border-color:#d7e0e6}
+html[data-theme="light"] .india-search-box input{color:#16232f}
+html[data-theme="light"] .india-search-result{color:#16232f;border-bottom-color:#eef2f5}
+html[data-theme="light"] .india-search-result:hover{background:#f3f7f9}
+
+/* National map — restrained operations-room presentation */
+.india-map-wrap .leaflet-control-zoom,
+.india-map-wrap .leaflet-control-attribution{opacity:.78}
+.india-map-wrap .leaflet-control-attribution{font-size:8px}
+.india-map-wrap .india-zone-layer{transition:opacity .15s ease}
+.india-map-wrap .india-zone-layer:hover{opacity:1}
+.india-map-wrap .india-zone-layer:hover polyline:not([stroke="#ef6b68"]){stroke:#9fb4c1;opacity:.95}
+
+/* Focused zone control room: keep the map dominant and the chrome compact. */
+.zone-shell{
+  grid-template-columns:178px 1fr;
+  gap:14px;
+}
+.zone-shell .sidebar{
+  padding:12px 10px 10px;
+}
+.zone-shell .sidebar-status{
+  gap:6px;
+}
+.zone-shell .sidebar-status span{
+  font-size:7px;
+}
+.zone-shell .topbar{
+  padding-bottom:10px;
+  gap:10px;
+}
+.zone-shell .controls{
+  gap:5px;
+}
+.zone-shell .control,.zone-shell .icon-control{
+  height:31px;
+  padding:0 8px;
+  font-size:8px;
+}
+.zone-shell .metrics-board{
+  margin:10px 0;
+}
+.zone-shell .metric{
+  padding:9px 12px;
+}
+.zone-shell .metric-value{
+  font-size:20px;
+}
+.zone-shell .metric-detail{
+  font-size:7px;
+}
+.zone-shell .control-grid{
+  grid-template-columns:minmax(0,2.2fr) minmax(270px,.8fr);
+  gap:10px;
+}
+.zone-shell .side-stack{
+  gap:10px;
+}
+.zone-shell .panel-head{
+  padding:9px 12px;
+}
+.zone-shell h3{
+  font-size:17px;
+}
+.zone-shell .network-head{
+  padding-bottom:8px;
+}
+.zone-shell .map-hint{
+  padding:6px 12px;
+  font-size:7px;
+}
+.zone-shell .geo-map-wrap{
+  height:min(58vh,540px);
+  min-height:430px;
+}
+.zone-shell .network-footer{
+  padding:7px 11px;
+  font-size:7px;
+}
+.zone-shell .gauge-card{
+  padding:10px;
+}
+.zone-shell .gauge-wrap{
+  width:104px;
+  height:104px;
+  margin:5px auto;
+}
+.zone-shell .routing-body{
+  padding:10px;
+  gap:10px;
+}
+.zone-shell .routing-ring{
+  width:78px;
+  height:78px;
+}
+.zone-shell .routing-ring:after{
+  inset:6px;
+}
+.zone-shell .routing-ring strong{
+  font-size:20px;
+}
+.zone-shell .routing-stats{
+  gap:5px;
+}
+.zone-shell .event-log{
+  max-height:180px;
+  overflow:auto;
+}
+
+@media(max-width:1250px){
+  .zone-shell .control-grid{grid-template-columns:1fr;}
+  .zone-shell .geo-map-wrap{height:520px;}
+}
+
+/* -------------------------------------------------------------------------
+   PROFESSIONAL ZONE CONTROL ROOM REDESIGN
+   The operator's map is the primary workspace. Metrics and analytics are
+   compact supporting instruments instead of competing with the map.
+   ------------------------------------------------------------------------- */
+.zone-shell{
+  grid-template-columns:170px minmax(0,1fr);
+  gap:12px;
+}
+.zone-shell .sidebar{
+  padding:11px 9px;
+  position:sticky;
+  top:12px;
+  height:calc(100vh - 24px);
+}
+.zone-shell .brand{gap:9px;padding-bottom:11px}
+.zone-shell .brand-mark{width:34px;height:34px;font-size:18px}
+.zone-shell .brand-name{font-size:19px}
+.zone-shell .sidebar-nav{gap:4px;margin-top:10px}
+.zone-shell .nav-item{min-height:34px;padding:0 9px;font-size:8px}
+.zone-shell .sidebar-status{gap:5px}
+.zone-shell .sidebar-status span{font-size:6.8px;letter-spacing:.25px}
+
+.zone-shell .topbar{
+  display:grid;
+  grid-template-columns:auto minmax(320px,1fr) auto;
+  grid-template-rows:auto auto;
+  align-items:center;
+  gap:8px 10px;
+  padding:0 0 9px;
+}
+.zone-shell .back-to-map{margin:0;height:30px}
+.zone-shell .server-selector-pill{justify-self:center;min-width:min(500px,100%);max-width:620px;height:38px;padding:4px 9px}
+.zone-shell .server-pill-icon{font-size:16px}
+.zone-shell .server-pill-title{font-size:14px}
+.zone-shell .header-tools{justify-self:end;display:flex;align-items:center;gap:7px}
+.zone-shell .header-clock{padding:5px 9px;gap:8px}
+.zone-shell .header-clock strong{font-size:18px}
+.zone-shell .controls{
+  grid-column:1/-1;
+  grid-row:2;
+  justify-content:flex-start;
+  padding-top:7px;
+  border-top:1px solid var(--line-soft);
+  gap:5px;
+}
+.zone-shell .control,.zone-shell .icon-control{height:29px;padding:0 8px;font-size:7.5px}
+.zone-shell .icon-control{width:29px}
+
+.zone-shell .metrics-board{
+  grid-template-columns:repeat(8,minmax(0,1fr));
+  margin:9px 0;
+  border-radius:8px;
+  box-shadow:none;
+}
+.zone-shell .metric{padding:8px 9px;min-height:68px}
+.zone-shell .metric-label{font-size:6.5px;margin-bottom:3px}
+.zone-shell .metric-value{font-size:18px}
+.zone-shell .metric-detail{font-size:6.3px}
+
+.zone-shell .control-grid{
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:9px;
+}
+.zone-shell .network-card{min-height:0}
+.zone-shell .network-head{padding:8px 11px}
+.zone-shell .network-head h3{font-size:16px}
+.zone-shell .legend-inline{gap:8px;font-size:6.5px}
+.zone-shell .map-hint{padding:5px 11px;font-size:6.8px}
+.zone-shell .geo-map-wrap{
+  height:min(61vh,610px);
+  min-height:430px;
+}
+.zone-shell .geo-leaflet-container{border-radius:0 0 7px 7px}
+.zone-shell .network-footer{padding:6px 10px;font-size:6.5px}
+
+/* Analytics becomes an instrument rail beneath the map rather than a tall
+   second column that steals the operator's map area. */
+.zone-shell .side-stack{
+  display:grid;
+  grid-template-columns:minmax(220px,.75fr) minmax(300px,1fr) minmax(300px,1.15fr);
+  gap:9px;
+  align-items:stretch;
+}
+.zone-shell .side-stack > .card{min-height:150px}
+.zone-shell .gauge-card{padding:9px}
+.zone-shell .gauge-wrap{width:82px;height:82px;margin:3px auto}
+.zone-shell .gauge-center strong{font-size:22px}
+.zone-shell .routing-body{padding:8px;gap:8px}
+.zone-shell .routing-ring{width:66px;height:66px}
+.zone-shell .routing-ring strong{font-size:17px}
+.zone-shell .event-log{max-height:150px;overflow:auto}
+
+/* Overview map decluttering: preserve physical topology but remove visual
+   noise at sector-wide zoom. */
+.geo-train.overview{opacity:.96}
+.geo-train.overview .train-selection{r:8px}
+.train-dot{stroke:#061018;stroke-width:1.5}
+.train-dot.passenger{fill:var(--cyan)}
+.train-dot.freight{fill:var(--amber)}
+.train-dot.emergency{fill:var(--purple)}
+.geo-station-name{font-size:8px;font-weight:500;paint-order:stroke;stroke:#071018;stroke-width:2px;stroke-linejoin:round}
+.geo-leaflet-container .leaflet-control-attribution{background:rgba(7,13,19,.72)!important;color:#70818e!important}
+
+@media(max-width:1200px){
+  .zone-shell .metrics-board{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .zone-shell .side-stack{grid-template-columns:1fr 1fr}
+  .zone-shell .side-stack > .event-log-card{grid-column:1/-1}
+}
+@media(max-width:900px){
+  .zone-shell .topbar{grid-template-columns:1fr auto}
+  .zone-shell .server-selector-pill{grid-column:1/-1;grid-row:1;justify-self:stretch;max-width:none}
+  .zone-shell .back-to-map{grid-column:1;grid-row:2}
+  .zone-shell .header-tools{grid-column:2;grid-row:2}
+  .zone-shell .controls{grid-row:3}
+  .zone-shell .metrics-board{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .zone-shell .side-stack{grid-template-columns:1fr}
+}

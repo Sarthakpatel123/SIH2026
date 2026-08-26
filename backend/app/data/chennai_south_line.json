@@ -1,0 +1,528 @@
+{
+ "stations": [
+  {
+   "id": "MSB",
+   "name": "Chennai Beach",
+   "lat": 13.09222,
+   "lng": 80.2919,
+   "kind": "hub",
+   "platforms": 10,
+   "verified": true
+  },
+  {
+   "id": "MFT",
+   "name": "Chennai Fort",
+   "lat": 13.08783,
+   "lng": 80.28164,
+   "kind": "city",
+   "platforms": 3,
+   "verified": false
+  },
+  {
+   "id": "PARK",
+   "name": "Chennai Park",
+   "lat": 13.08345,
+   "lng": 80.27137,
+   "kind": "city",
+   "platforms": 2,
+   "verified": false
+  },
+  {
+   "id": "MS",
+   "name": "Chennai Egmore",
+   "lat": 13.07906,
+   "lng": 80.26111,
+   "kind": "hub",
+   "platforms": 6,
+   "verified": true
+  },
+  {
+   "id": "CTP",
+   "name": "Chetpet",
+   "lat": 13.06732,
+   "lng": 80.2531,
+   "kind": "city",
+   "platforms": 2,
+   "verified": false
+  },
+  {
+   "id": "NGM",
+   "name": "Nungambakkam",
+   "lat": 13.05558,
+   "lng": 80.24509,
+   "kind": "city",
+   "platforms": 2,
+   "verified": false
+  },
+  {
+   "id": "KDPM",
+   "name": "Kodambakkam",
+   "lat": 13.04383,
+   "lng": 80.23709,
+   "kind": "city",
+   "platforms": 2,
+   "verified": false
+  },
+  {
+   "id": "MBLM",
+   "name": "Mambalam",
+   "lat": 13.03209,
+   "lng": 80.22908,
+   "kind": "city",
+   "platforms": 2,
+   "verified": false
+  },
+  {
+   "id": "SDM",
+   "name": "Saidapet",
+   "lat": 13.02035,
+   "lng": 80.22107,
+   "kind": "hub",
+   "platforms": 3,
+   "verified": false
+  },
+  {
+   "id": "GDY",
+   "name": "Guindy",
+   "lat": 13.00861,
+   "lng": 80.21306,
+   "kind": "hub",
+   "platforms": 4,
+   "verified": true
+  },
+  {
+   "id": "STM",
+   "name": "St. Thomas Mount",
+   "lat": 12.99472,
+   "lng": 80.19889,
+   "kind": "hub",
+   "platforms": 5,
+   "verified": true
+  },
+  {
+   "id": "PALW",
+   "name": "Pazhavanthangal",
+   "lat": 12.98594,
+   "lng": 80.18722,
+   "kind": "city",
+   "platforms": 4,
+   "verified": false
+  },
+  {
+   "id": "MBM",
+   "name": "Meenambakkam",
+   "lat": 12.97716,
+   "lng": 80.17556,
+   "kind": "city",
+   "platforms": 4,
+   "verified": false
+  },
+  {
+   "id": "TSL",
+   "name": "Tirisulam",
+   "lat": 12.96839,
+   "lng": 80.16389,
+   "kind": "city",
+   "platforms": 2,
+   "verified": false
+  },
+  {
+   "id": "PLLM",
+   "name": "Pallavaram",
+   "lat": 12.95961,
+   "lng": 80.15223,
+   "kind": "city",
+   "platforms": 3,
+   "verified": false
+  },
+  {
+   "id": "CMP",
+   "name": "Chromepet",
+   "lat": 12.95083,
+   "lng": 80.14056,
+   "kind": "hub",
+   "platforms": 4,
+   "verified": true
+  },
+  {
+   "id": "TBMS",
+   "name": "Tambaram Sanatorium",
+   "lat": 12.93694,
+   "lng": 80.13056,
+   "kind": "city",
+   "platforms": 4,
+   "verified": true
+  },
+  {
+   "id": "TBM",
+   "name": "Tambaram",
+   "lat": 12.92606,
+   "lng": 80.11739,
+   "kind": "hub",
+   "platforms": 10,
+   "verified": true
+  },
+  {
+   "id": "PGLT",
+   "name": "Perungalathur",
+   "lat": 12.90417,
+   "lng": 80.09417,
+   "kind": "city",
+   "platforms": 2,
+   "verified": true
+  },
+  {
+   "id": "VDL",
+   "name": "Vandalur",
+   "lat": 12.8911,
+   "lng": 80.0845,
+   "kind": "city",
+   "platforms": 2,
+   "verified": true
+  }
+ ],
+ "edges": [
+  {
+   "id": "CH001",
+   "from_id": "MSB",
+   "to_id": "MFT",
+   "length": 1.21,
+   "capacity": 2,
+   "geometry": [
+    [
+     80.2919,
+     13.09222
+    ],
+    [
+     80.28164,
+     13.08783
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "CH002",
+   "from_id": "MFT",
+   "to_id": "PARK",
+   "length": 1.21,
+   "capacity": 2,
+   "geometry": [
+    [
+     80.28164,
+     13.08783
+    ],
+    [
+     80.27137,
+     13.08345
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "CH003",
+   "from_id": "PARK",
+   "to_id": "MS",
+   "length": 1.21,
+   "capacity": 2,
+   "geometry": [
+    [
+     80.27137,
+     13.08345
+    ],
+    [
+     80.26111,
+     13.07906
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "CH004",
+   "from_id": "MS",
+   "to_id": "CTP",
+   "length": 1.57,
+   "capacity": 2,
+   "geometry": [
+    [
+     80.26111,
+     13.07906
+    ],
+    [
+     80.2531,
+     13.06732
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "CH005",
+   "from_id": "CTP",
+   "to_id": "NGM",
+   "length": 1.57,
+   "capacity": 2,
+   "geometry": [
+    [
+     80.2531,
+     13.06732
+    ],
+    [
+     80.24509,
+     13.05558
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "CH006",
+   "from_id": "NGM",
+   "to_id": "KDPM",
+   "length": 1.57,
+   "capacity": 2,
+   "geometry": [
+    [
+     80.24509,
+     13.05558
+    ],
+    [
+     80.23709,
+     13.04383
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "CH007",
+   "from_id": "KDPM",
+   "to_id": "MBLM",
+   "length": 1.57,
+   "capacity": 2,
+   "geometry": [
+    [
+     80.23709,
+     13.04383
+    ],
+    [
+     80.22908,
+     13.03209
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "CH008",
+   "from_id": "MBLM",
+   "to_id": "SDM",
+   "length": 1.57,
+   "capacity": 2,
+   "geometry": [
+    [
+     80.22908,
+     13.03209
+    ],
+    [
+     80.22107,
+     13.02035
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "CH009",
+   "from_id": "SDM",
+   "to_id": "GDY",
+   "length": 1.57,
+   "capacity": 2,
+   "geometry": [
+    [
+     80.22107,
+     13.02035
+    ],
+    [
+     80.21306,
+     13.00861
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "CH010",
+   "from_id": "GDY",
+   "to_id": "STM",
+   "length": 2.18,
+   "capacity": 2,
+   "geometry": [
+    [
+     80.21306,
+     13.00861
+    ],
+    [
+     80.19889,
+     12.99472
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "CH011",
+   "from_id": "STM",
+   "to_id": "PALW",
+   "length": 1.6,
+   "capacity": 2,
+   "geometry": [
+    [
+     80.19889,
+     12.99472
+    ],
+    [
+     80.18722,
+     12.98594
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "CH012",
+   "from_id": "PALW",
+   "to_id": "MBM",
+   "length": 1.6,
+   "capacity": 2,
+   "geometry": [
+    [
+     80.18722,
+     12.98594
+    ],
+    [
+     80.17556,
+     12.97716
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "CH013",
+   "from_id": "MBM",
+   "to_id": "TSL",
+   "length": 1.6,
+   "capacity": 2,
+   "geometry": [
+    [
+     80.17556,
+     12.97716
+    ],
+    [
+     80.16389,
+     12.96839
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "CH014",
+   "from_id": "TSL",
+   "to_id": "PLLM",
+   "length": 1.6,
+   "capacity": 2,
+   "geometry": [
+    [
+     80.16389,
+     12.96839
+    ],
+    [
+     80.15223,
+     12.95961
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "CH015",
+   "from_id": "PLLM",
+   "to_id": "CMP",
+   "length": 1.6,
+   "capacity": 2,
+   "geometry": [
+    [
+     80.15223,
+     12.95961
+    ],
+    [
+     80.14056,
+     12.95083
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "CH016",
+   "from_id": "CMP",
+   "to_id": "TBMS",
+   "length": 1.89,
+   "capacity": 2,
+   "geometry": [
+    [
+     80.14056,
+     12.95083
+    ],
+    [
+     80.13056,
+     12.93694
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "CH017",
+   "from_id": "TBMS",
+   "to_id": "TBM",
+   "length": 1.87,
+   "capacity": 2,
+   "geometry": [
+    [
+     80.13056,
+     12.93694
+    ],
+    [
+     80.11739,
+     12.92606
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "CH018",
+   "from_id": "TBM",
+   "to_id": "PGLT",
+   "length": 3.5,
+   "capacity": 2,
+   "geometry": [
+    [
+     80.11739,
+     12.92606
+    ],
+    [
+     80.09417,
+     12.90417
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "CH019",
+   "from_id": "PGLT",
+   "to_id": "VDL",
+   "length": 1.79,
+   "capacity": 2,
+   "geometry": [
+    [
+     80.09417,
+     12.90417
+    ],
+    [
+     80.0845,
+     12.8911
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  }
+ ]
+}

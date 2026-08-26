@@ -19,6 +19,16 @@ it opens up for emergency relief traffic while a disaster is active.
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 from .models import Station, Edge
+from .network_mumbai import MUMBAI_STATIONS, make_mumbai_edges, MUMBAI_TRAIN_SEED
+from .network_chennai import CHENNAI_STATIONS, make_chennai_edges, CHENNAI_TRAIN_SEED
+from .network_delhi import DELHI_STATIONS, make_delhi_edges, DELHI_TRAIN_SEED
+from .network_northern import NORTHERN_STATIONS, make_northern_edges, NORTHERN_TRAIN_SEED
+from .network_delhi_lucknow import DELHI_LUCKNOW_STATIONS, make_delhi_lucknow_edges, DELHI_LUCKNOW_TRAIN_SEED
+from .network_delhi_mumbai import DELHI_MUMBAI_STATIONS, make_delhi_mumbai_edges, DELHI_MUMBAI_TRAIN_SEED
+from .network_mumbai_pune_solapur import MUMBAI_PUNE_SOLAPUR_STATIONS, make_mumbai_pune_solapur_edges, MUMBAI_PUNE_SOLAPUR_TRAIN_SEED
+from .network_konkan_maharashtra import KONKAN_MAHARASHTRA_STATIONS, make_konkan_maharashtra_edges, KONKAN_MAHARASHTRA_TRAIN_SEED
+from .network_maharashtra_master import MAHARASHTRA_MASTER_STATIONS, make_maharashtra_master_edges, MAHARASHTRA_MASTER_TRAIN_SEED
+from .network_maharashtra_full import MAHARASHTRA_FULL_STATIONS, MAHARASHTRA_FULL_EDGES, MAHARASHTRA_FULL_TRAIN_SEED
 
 
 def _with_default_max_load(edges: List[Edge]) -> List[Edge]:
@@ -370,9 +380,269 @@ SERVERS_REGISTRY: Dict[str, ServerSpec] = {
         start_clock_min=360.0,
         recommended_cargo=["Solar Cells", "Refined Fuel", "Silica Quartz", "Rare Earths", "Scrap Metal"],
     ),
+    "mumbai_suburban": ServerSpec(
+        id="mumbai_suburban",
+        name="Mumbai Suburban",
+        code="MUM-01",
+        region_tag="Western Railway",
+        icon="🚆",
+        description="Real Mumbai Suburban Railway topology -- real station "
+                     "positions and real connectivity (68 stations, 96 tracks), "
+                     "smoothed track curves, simulated (proxy) train traffic.",
+        ping_ms=18,
+        stations=MUMBAI_STATIONS,
+        edges_factory=lambda: _with_default_max_load(make_mumbai_edges()),
+        train_seed=MUMBAI_TRAIN_SEED,
+        default_disaster_edge="E011",       # Kurla Jn <-> Lokmanya Tilak Term, a real Central Line trunk junction
+        default_disaster_type="flood",
+        emergency_depot_id="LTT",           # Lokmanya Tilak Terminus -- a real terminus/yard station
+        recommended_cargo=["Steel", "Electronics", "Machinery", "Grain", "Textiles"],
+    ),
+    "chennai_south": ServerSpec(
+        id="chennai_south",
+        name="Chennai South Line",
+        code="CHN-01",
+        region_tag="Southern Railway",
+        icon="🚆",
+        description="Chennai Beach -> Tambaram -> Vandalur -- real station "
+                     "names and real stop order (Wikipedia-verified), 8 of "
+                     "20 stations at exact real coordinates, the rest "
+                     "linearly interpolated between them. Lower position "
+                     "fidelity than Mumbai (no route-polyline reconstruction "
+                     "for this zone); simulated train traffic.",
+        ping_ms=22,
+        stations=CHENNAI_STATIONS,
+        edges_factory=lambda: _with_default_max_load(make_chennai_edges()),
+        train_seed=CHENNAI_TRAIN_SEED,
+        default_disaster_edge="CH016",   # Chromepet <-> Tambaram Sanatorium, a real hub-to-hub section
+        default_disaster_type="flood",
+        emergency_depot_id="TBM",        # Tambaram -- a real terminus/major yard station
+        recommended_cargo=["Steel", "Electronics", "Machinery", "Grain", "Textiles"],
+    ),
+    "delhi_ring": ServerSpec(
+        id="delhi_ring",
+        name="Delhi Ring Railway",
+        code="DEL-01",
+        region_tag="Northern Railway",
+        icon="🚆",
+        description="The real ~35km Delhi Ring Railway loop -- 21 real "
+                     "stations in real clockwise order starting at Hazrat "
+                     "Nizamuddin, 12 of 21 at exact real coordinates, the "
+                     "rest linearly interpolated between them. Same "
+                     "fidelity tier as Chennai South (below Mumbai's "
+                     "route-reconstructed topology); the only real zone "
+                     "that's a genuine closed loop, not a line. Simulated "
+                     "train traffic.",
+        ping_ms=25,
+        stations=DELHI_STATIONS,
+        edges_factory=lambda: _with_default_max_load(make_delhi_edges()),
+        train_seed=DELHI_TRAIN_SEED,
+        default_disaster_edge="DL017",   # Sadar Bazar <-> New Delhi, a real central-loop section
+        default_disaster_type="flood",
+        emergency_depot_id="NDLS",       # New Delhi -- the real principal hub of the loop
+        recommended_cargo=["Steel", "Electronics", "Machinery", "Grain", "Textiles"],
+    ),
+    "northern_trunk": ServerSpec(
+        id="northern_trunk",
+        name="Northern Trunk (Delhi-Amritsar)",
+        code="NR-01",
+        region_tag="Northern Railway",
+        icon="🚆",
+        description="The real Delhi Jn -> Ambala Cantt -> Ludhiana -> "
+                     "Jalandhar -> Amritsar main line -- Northern Railway's "
+                     "principal trunk route across 3 of its 5 divisions. "
+                     "26 real stations in real order, 13 of 26 at exact "
+                     "real coordinates (vs. 12/21 for Delhi Ring), the "
+                     "rest linearly interpolated between them. A single "
+                     "linear corridor (~438km reconstructed), not a loop. "
+                     "First slice of Northern Railway's ~763 real "
+                     "stations -- not the whole zone. Simulated train "
+                     "traffic.",
+        ping_ms=24,
+        stations=NORTHERN_STATIONS,
+        edges_factory=lambda: _with_default_max_load(make_northern_edges()),
+        train_seed=NORTHERN_TRAIN_SEED,
+        default_disaster_edge="NR016",   # Ambala Cantt <-> Rajpura Jn, a real trunk section
+        default_disaster_type="flood",
+        emergency_depot_id="UMB",        # Ambala Cantt Jn -- the real hinge between Delhi-Kalka and Ambala-Attari lines
+        recommended_cargo=["Steel", "Electronics", "Machinery", "Grain", "Textiles"],
+    ),
+    "delhi_lucknow_trunk": ServerSpec(
+        id="delhi_lucknow_trunk",
+        name="Delhi-Lucknow Trunk",
+        code="NR-02",
+        region_tag="Northern Railway",
+        icon="🚆",
+        description="The real Delhi Jn -> Ghaziabad -> Hapur -> Moradabad "
+                     "-> Bareilly -> Shahjahanpur -> Hardoi -> Lucknow "
+                     "Charbagh route -- Northern Railway's second major "
+                     "trunk, reaching from the Delhi-Moradabad line into "
+                     "the Lucknow-Moradabad line and NR's Lucknow "
+                     "division. 18 real stations in real order, 16 of 18 "
+                     "(89%) at exact real coordinates -- the highest "
+                     "verified-coordinate ratio of any zone so far (vs. "
+                     "13/26 for the Delhi-Amritsar Northern Trunk). A "
+                     "single linear corridor (~531km reconstructed), not "
+                     "a loop. Second slice of Northern Railway, running "
+                     "as its own server alongside the Delhi-Amritsar "
+                     "trunk. Simulated train traffic.",
+        ping_ms=24,
+        stations=DELHI_LUCKNOW_STATIONS,
+        edges_factory=lambda: _with_default_max_load(make_delhi_lucknow_edges()),
+        train_seed=DELHI_LUCKNOW_TRAIN_SEED,
+        default_disaster_edge="DL008",   # Rampur Jn <-> Bareilly Jn, a real trunk section
+        default_disaster_type="flood",
+        emergency_depot_id="MB",         # Moradabad Jn -- the real Northern Railway divisional HQ on this line
+        recommended_cargo=["Steel", "Electronics", "Machinery", "Grain", "Textiles"],
+    ),
+    "delhi_mumbai_trunk": ServerSpec(
+        id="delhi_mumbai_trunk",
+        name="Delhi-Mumbai Trunk",
+        code="GIPR-01",
+        region_tag="Multi-zone Trunk",
+        icon="🚆",
+        description="The real Delhi Jn -> Mathura -> Agra -> Gwalior -> "
+                     "Jhansi -> Bhopal -> Itarsi -> Bhusaval -> Manmad -> "
+                     "Kalyan -> Mumbai CST route -- the historic Great "
+                     "Indian Peninsula Railway main line, India's "
+                     "original 1853 trunk corridor. 18 real stations in "
+                     "real order, all 18 (100%) at exact real "
+                     "coordinates -- the highest verified-coordinate "
+                     "ratio of any zone built so far, no interpolated "
+                     "stations. A single linear corridor (~1412km "
+                     "reconstructed via haversine, consistent with the "
+                     "real ~1384km route). Terminates at Kalyan Jn and "
+                     "Mumbai CST using the same real coordinates as the "
+                     "existing Mumbai Suburban zone, so the two zones "
+                     "visually meet on the India map -- though each "
+                     "still runs its own independent simulation engine, "
+                     "not a merged one. One of two major real "
+                     "Delhi-Mumbai routes (this is the historic GIPR "
+                     "route via Bhopal, not the Kota-Ratlam-Vadodara "
+                     "Western Railway route). Simulated train traffic.",
+        ping_ms=28,
+        stations=DELHI_MUMBAI_STATIONS,
+        edges_factory=lambda: _with_default_max_load(make_delhi_mumbai_edges()),
+        train_seed=DELHI_MUMBAI_TRAIN_SEED,
+        default_disaster_edge="DM011",   # Itarsi Jn <-> Khandwa Jn, a real trunk section
+        default_disaster_type="flood",
+        emergency_depot_id="BSL",        # Bhusaval Jn -- the real Central Railway divisional HQ on this line
+        recommended_cargo=["Steel", "Electronics", "Machinery", "Grain", "Textiles", "Cotton"],
+    ),
+    "mumbai_pune_solapur": ServerSpec(
+        id="mumbai_pune_solapur",
+        name="Mumbai-Pune-Solapur Line",
+        code="CR-02",
+        region_tag="Maharashtra",
+        icon="🚆",
+        description="The real Mumbai CST -> Kalyan Jn -> Karjat -> "
+                     "Lonavala -> Pune Jn -> Daund Jn -> Kurduvadi Jn -> "
+                     "Solapur route -- the other half of the original "
+                     "1853 Great Indian Peninsula Railway network, "
+                     "climbing the Bhor Ghat out of Karjat and running "
+                     "on to the Deccan plateau. First piece of the "
+                     "state-wise build-out: entirely within Maharashtra. "
+                     "8 real stations in real order, all 8 (100%) at "
+                     "exact real coordinates, no interpolated stations. "
+                     "A single linear corridor (~403km reconstructed via "
+                     "haversine -- runs shorter than the ~448km rail "
+                     "distance because the Bhor Ghat climb is unusually "
+                     "curved, more than haversine can capture). Shares "
+                     "Kalyan Jn and Mumbai CST coordinates with the "
+                     "existing Mumbai Suburban zone and the Delhi-Mumbai "
+                     "trunk, so all three meet visually on the India map "
+                     "-- still its own independent simulation engine. "
+                     "Simulated train traffic.",
+        ping_ms=26,
+        stations=MUMBAI_PUNE_SOLAPUR_STATIONS,
+        edges_factory=lambda: _with_default_max_load(make_mumbai_pune_solapur_edges()),
+        train_seed=MUMBAI_PUNE_SOLAPUR_TRAIN_SEED,
+        default_disaster_edge="MPS003",  # Karjat <-> Lonavala, the real Bhor Ghat climb
+        default_disaster_type="flood",
+        emergency_depot_id="PUNE",       # Pune Jn -- the real Central Railway divisional HQ on this line
+        recommended_cargo=["Steel", "Electronics", "Machinery", "Grain", "Textiles", "Cotton", "Sugar"],
+    ),
+    "maharashtra_full": ServerSpec(
+        id="maharashtra_full",
+        name="Maharashtra Rail Network — Full Geographic",
+        code="MH-FULL",
+        region_tag="Maharashtra",
+        icon="🚆",
+        description="Full Maharashtra geographic rail graph built from georeferenced Indian railway station and track data, filtered against the supplied Maharashtra district polygons. Track geometry is preserved from the source network; no synthetic straight-line edges are used.",
+        ping_ms=25,
+        stations=MAHARASHTRA_FULL_STATIONS,
+        edges_factory=lambda: _with_default_max_load([Edge(**e.to_dict()) for e in MAHARASHTRA_FULL_EDGES]),
+        train_seed=MAHARASHTRA_FULL_TRAIN_SEED,
+        default_disaster_edge=MAHARASHTRA_FULL_EDGES[0].id if MAHARASHTRA_FULL_EDGES else "",
+        default_disaster_type="flood",
+        emergency_depot_id=MAHARASHTRA_FULL_STATIONS[0].id if MAHARASHTRA_FULL_STATIONS else "",
+        recommended_cargo=["Steel","Electronics","Machinery","Grain","Textiles","Cotton","Sugar","Mangoes","Fish"],
+    ),
+    "maharashtra_master": ServerSpec(
+        id="maharashtra_master",
+        name="Maharashtra Rail Network",
+        code="MH-STATE",
+        region_tag="Maharashtra",
+        icon="🚆",
+        description="Unified Maharashtra network integrating the verified Mumbai suburban, Mumbai-Pune-Solapur, Konkan Maharashtra and Maharashtra segment of the Delhi-Mumbai datasets. Shared stations are deduplicated so the corridors meet as one operational graph. This is the current verified project data expansion, not a synthetic statewide reconstruction.",
+        ping_ms=25,
+        stations=MAHARASHTRA_MASTER_STATIONS,
+        edges_factory=lambda: _with_default_max_load(make_maharashtra_master_edges()),
+        train_seed=MAHARASHTRA_MASTER_TRAIN_SEED,
+        default_disaster_edge="KR-KKR003",
+        default_disaster_type="flood",
+        emergency_depot_id="PUNE",
+        recommended_cargo=["Steel", "Electronics", "Machinery", "Grain", "Textiles", "Cotton", "Sugar", "Mangoes", "Fish"],
+    ),
+    "konkan_maharashtra": ServerSpec(
+        id="konkan_maharashtra",
+        name="Konkan Railway (Maharashtra)",
+        code="KR-01",
+        region_tag="Maharashtra",
+        icon="🚆",
+        description="The real Panvel -> Roha -> Mangaon -> Khed -> "
+                     "Chiplun -> Sangameshwar Road -> Ratnagiri -> Rajapur "
+                     "Road -> Kankavli -> Sindhudurg -> Kudal -> "
+                     "Sawantwadi Road route -- the Maharashtra portion of "
+                     "the Konkan Railway, the coastal line built by KRCL "
+                     "in the 1990s linking Mumbai to Mangaluru. Second "
+                     "piece of the state-wise Maharashtra build-out. 12 "
+                     "real stations in real order, all 12 (100%) at exact "
+                     "real coordinates, no interpolated stations. Stops "
+                     "at Sawantwadi Road, the last major real station "
+                     "before the line crosses into Goa. A single linear "
+                     "corridor (~380km reconstructed via haversine, the "
+                     "closest haversine-to-real match of any corridor "
+                     "built so far -- this coastal alignment runs "
+                     "comparatively straight compared to a ghat climb). "
+                     "Every edge modeled single-track, matching the "
+                     "line's predominant real character. Shares Panvel's "
+                     "coordinates with the existing Mumbai Suburban zone, "
+                     "so the two meet visually on the India map -- still "
+                     "its own independent simulation engine. Simulated "
+                     "train traffic.",
+        ping_ms=27,
+        stations=KONKAN_MAHARASHTRA_STATIONS,
+        edges_factory=lambda: _with_default_max_load(make_konkan_maharashtra_edges()),
+        train_seed=KONKAN_MAHARASHTRA_TRAIN_SEED,
+        default_disaster_edge="KKR003",  # Mangaon <-> Khed, a long real single-track section
+        default_disaster_type="flood",
+        emergency_depot_id="RN",         # Ratnagiri -- the real Konkan Railway divisional HQ on this line
+        recommended_cargo=["Fish", "Mangoes", "Cashew", "Textiles", "Machinery"],
+    ),
 }
 
 DEFAULT_SERVER_ID = "sector_alpha"
+
+# Zones with real lat/lng station coordinates -- these are the ones that can be
+# plotted on a real basemap (the "India map") and unified into one view.
+# Fictional arcade sectors (Sector Alpha, Neo-Vanguard, etc.) use synthetic x/y
+# grids with no real-world geography, so they're excluded from this list and
+# stay reachable only through the separate arcade server picker.
+GEO_SERVER_IDS: List[str] = [
+    sid for sid, spec in SERVERS_REGISTRY.items()
+    if any(s.lat or s.lng for s in spec.stations)
+]
 
 
 def get_server_spec(server_id: str) -> ServerSpec:

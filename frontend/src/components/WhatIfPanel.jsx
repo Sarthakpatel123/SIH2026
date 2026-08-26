@@ -2,13 +2,8 @@ import { useState, useEffect } from "react";
 import { FlaskConical } from "lucide-react";
 import { api } from "../api";
 
-<<<<<<< HEAD
 export default function WhatIfPanel({ edges = [], defaultEdgeId = "", serverName = "Sector Alpha" }) {
   const [edgeId, setEdgeId] = useState(defaultEdgeId || "");
-=======
-export default function WhatIfPanel({ edges = [] }) {
-  const [edgeId, setEdgeId] = useState("");
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
   const [duration, setDuration] = useState(42);
   const [horizon, setHorizon] = useState(120);
   const [loading, setLoading] = useState(false);
@@ -16,13 +11,8 @@ export default function WhatIfPanel({ edges = [] }) {
   const [error, setError] = useState(null);
 
   useEffect(() => {
-<<<<<<< HEAD
     if (!edgeId && (defaultEdgeId || edges.length)) setEdgeId(defaultEdgeId || edges[0].id);
   }, [edges, edgeId, defaultEdgeId]);
-=======
-    if (!edgeId && edges.length) setEdgeId(edges[0].id);
-  }, [edges, edgeId]);
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
 
   const run = async () => {
     if (!edgeId) return;
@@ -44,11 +34,7 @@ export default function WhatIfPanel({ edges = [] }) {
     <div className="card" style={{ padding: 0 }}>
       <div className="panel-head">
         <div>
-<<<<<<< HEAD
           <div className="section-kicker">SCENARIO PLANNER · {serverName.toUpperCase()}</div>
-=======
-          <div className="section-kicker">SCENARIO PLANNER</div>
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
           <h3>What-if: track incident comparison</h3>
         </div>
         <FlaskConical size={15} color="var(--blue)" />

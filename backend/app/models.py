@@ -16,6 +16,8 @@ class Station:
     name: str
     x: float
     y: float
+    lat: float = 0.0  # real latitude for geo-rendered servers (0.0 = synthetic/unset)
+    lng: float = 0.0  # real longitude for geo-rendered servers
     kind: str = "yard"  # yard | hub | city | depot
     platforms: int = 2  # concurrent trains this station can hold/dwell at once
 
@@ -31,7 +33,6 @@ class Edge:
     length: float          # km
     capacity: int = 1      # concurrent trains this track segment can carry at once (1 = single track)
     blocked: bool = False
-<<<<<<< HEAD
     incident_type: str = ""  # "flood" | "track_failure" | "" (set when blocked, per-edge so
                               # multiple simultaneous incidents can each show their own kind)
     occupied_by: List[str] = field(default_factory=list)  # train ids currently on this segment
@@ -39,11 +40,8 @@ class Edge:
                                  # opens up for emergency relief trains while a disaster is active
     max_load: float = 0.0       # tonnes this corridor is rated for (0 = capacity not tracked/shown)
     freight_load: float = 0.0   # tonnes currently in transit on this corridor
-=======
-    occupied_by: List[str] = field(default_factory=list)  # train ids currently on this segment
-    freight_only: bool = False  # dedicated freight corridor; passenger/emergency barred outside an active emergency
-    max_load: float = 0    # tonnes of freight this segment may carry at once, summed across occupied freight trains (0 = no tonnage limit)
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
+    geometry: List[List[float]] = field(default_factory=list)  # [[lng,lat], ...] real curve points; empty = draw straight line (synthetic servers)
+    geometry_source: str = "synthetic"  # "synthetic" | "smoothed" | "osm" -- how real this edge's curve is
 
     def to_dict(self):
         return asdict(self)
@@ -66,11 +64,6 @@ class Train:
     type: str              # passenger | freight | emergency
     route: List[str]       # ordered station ids
     speed: float           # km per simulated minute
-<<<<<<< HEAD
-=======
-    cargo: str = ""         # freight commodity being carried (freight trains only)
-    quantity: float = 0.0   # tonnes of cargo on board; counts against a track's max_load
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
     service_id: str = ""    # public/working number for the current service (e.g. P-101, P-101-R1)
     unit_id: str = ""       # stable physical consist identifier
     working_cycle: int = 0  # number of completed/restarted workings for this physical train
@@ -97,11 +90,8 @@ class Train:
     waiting_reason: str = ""       # platform | congestion | blocked | interlocking | route
     auto_routing_attempts: int = 0
     safety_hold: bool = False  # hard stop on a blocked section; does not accumulate delay
-<<<<<<< HEAD
     cargo: str = ""         # freight only: goods type being hauled this working
     quantity: float = 0.0   # freight only: tonnes being hauled this working
-=======
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
     priority: int = field(init=False)
 
     _PRIORITY = {"emergency": 3, "passenger": 2, "freight": 1}

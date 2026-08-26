@@ -1,0 +1,2662 @@
+{
+  "stations": [
+    {
+      "id": "BY",
+      "name": "Byculla",
+      "lat": 18.97695,
+      "lng": 72.833211,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "BND",
+      "name": "Bhandup",
+      "lat": 19.14200998,
+      "lng": 72.93723505,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "KOPR",
+      "name": "Kopar Road",
+      "lat": 19.211345,
+      "lng": 73.077841,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "KHBV",
+      "name": "Kharbao",
+      "lat": 19.297247,
+      "lng": 72.983444,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "CSTM",
+      "name": "Mumbai Cst",
+      "lat": 18.944481,
+      "lng": 72.836903,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "ADH",
+      "name": "Andheri",
+      "lat": 19.1174289,
+      "lng": 72.84685300000001,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "GMN",
+      "name": "Goregaon",
+      "lat": 19.164447,
+      "lng": 72.849389,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "BA",
+      "name": "Bandra",
+      "lat": 19.05445443,
+      "lng": 72.84045439,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "TPND",
+      "name": "Taloja Panchand",
+      "lat": 19.078901,
+      "lng": 73.087316,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "KYN",
+      "name": "Kalyan Jn",
+      "lat": 19.234716000000002,
+      "lng": 73.12974,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "DIVA",
+      "name": "Diva",
+      "lat": 19.188394,
+      "lng": 73.041905,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "SNRD",
+      "name": "Mumbai Sandhurst Road",
+      "lat": 18.962311,
+      "lng": 72.839733,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "TNA",
+      "name": "Thane",
+      "lat": 19.185757000000002,
+      "lng": 72.97541700000001,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "MLND",
+      "name": "Mulund",
+      "lat": 19.172355,
+      "lng": 72.956933,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "NHU",
+      "name": "Nahur",
+      "lat": 19.154646,
+      "lng": 72.946683,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "BYR",
+      "name": "Bhayandar",
+      "lat": 19.311766,
+      "lng": 72.85303900000001,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "DIC",
+      "name": "Dahisar",
+      "lat": 19.250166,
+      "lng": 72.859587,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "KJMG",
+      "name": "Kanjur Marg",
+      "lat": 19.128181,
+      "lng": 72.928041,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "GC",
+      "name": "Ghatkopar",
+      "lat": 19.085984999999997,
+      "lng": 72.908591,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "LTT",
+      "name": "Lokmanya Tilak Term",
+      "lat": 19.070320000000002,
+      "lng": 72.89173899999999,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "EPR",
+      "name": "Mumbai Elphinstone Road",
+      "lat": 19.00694,
+      "lng": 72.835426,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "DI",
+      "name": "Dombivili",
+      "lat": 19.218218,
+      "lng": 73.0869,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "VK",
+      "name": "Vikhroli",
+      "lat": 19.11196,
+      "lng": 72.928312,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "VVH",
+      "name": "Vidyavihar",
+      "lat": 19.079258,
+      "lng": 72.897181,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "CHG",
+      "name": "Mumbai Chinchpokli",
+      "lat": 18.986789,
+      "lng": 72.832659,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "THK",
+      "name": "Thakruli",
+      "lat": 19.225768000000002,
+      "lng": 73.09767799999999,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "KARD",
+      "name": "Kaman Road",
+      "lat": 19.33655,
+      "lng": 72.919123,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "DTVL",
+      "name": "Dativli",
+      "lat": 19.187012,
+      "lng": 73.059049,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "KLMG",
+      "name": "Kalamboli Goods",
+      "lat": 19.035116,
+      "lng": 73.11494900000001,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "JOS",
+      "name": "Jogeshwari",
+      "lat": 19.136550999999997,
+      "lng": 72.84906600000001,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "KHAR",
+      "name": "Khar",
+      "lat": 19.069166,
+      "lng": 72.840078,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "KILE",
+      "name": "Kandivli",
+      "lat": 19.204551,
+      "lng": 72.852098,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "KLMC",
+      "name": "Kalamboli",
+      "lat": 19.035625,
+      "lng": 73.11480900000001,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "VR",
+      "name": "Virar",
+      "lat": 19.454407,
+      "lng": 72.811737,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "MDD",
+      "name": "Malad",
+      "lat": 19.187089,
+      "lng": 72.84917,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "MIRA",
+      "name": "Mira Road",
+      "lat": 19.280299,
+      "lng": 72.856072,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "MM",
+      "name": "Mumbai Mahim Jn",
+      "lat": 19.040547,
+      "lng": 72.84687600000001,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "MRU",
+      "name": "Mumbai Matunga Road",
+      "lat": 19.028606,
+      "lng": 72.847143,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "MSD",
+      "name": "Bombay Masjid",
+      "lat": 18.952385,
+      "lng": 72.838561,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "MX",
+      "name": "Mumbai Mahalakshmi",
+      "lat": 18.982103,
+      "lng": 72.823908,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "NIG",
+      "name": "Naigaon",
+      "lat": 19.350875,
+      "lng": 72.845954,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "NSP",
+      "name": "Nalla Sopara",
+      "lat": 19.418238000000002,
+      "lng": 72.819464,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "NVRD",
+      "name": "Navade Road",
+      "lat": 19.052388999999998,
+      "lng": 73.102716,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "PL",
+      "name": "Mumbai Lower Parel",
+      "lat": 18.994919,
+      "lng": 72.82961999999999,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "PR",
+      "name": "Mumbai Parel",
+      "lat": 19.009045,
+      "lng": 72.83750400000001,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "PNVL",
+      "name": "Panvel",
+      "lat": 18.990918999999998,
+      "lng": 73.121756,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "STC",
+      "name": "Santa Cruz",
+      "lat": 19.082018,
+      "lng": 72.84133899999999,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "VLP",
+      "name": "Vile Parle",
+      "lat": 19.099273999999998,
+      "lng": 72.84363,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "DDR",
+      "name": "Mumbai Dadar West",
+      "lat": 19.019731,
+      "lng": 72.84346500000001,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "BDTS",
+      "name": "Mumbai Bandra Terminus",
+      "lat": 19.061911,
+      "lng": 72.840535,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "JCNR",
+      "name": "Juchandra",
+      "lat": 19.35986171,
+      "lng": 72.87245142,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "SMNE",
+      "name": "Somtane",
+      "lat": 18.952233,
+      "lng": 73.145524,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "BSR",
+      "name": "Vasai Road",
+      "lat": 19.3824486,
+      "lng": 72.8322217,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "BIRD",
+      "name": "Bhiwandi Road",
+      "lat": 19.268544000000002,
+      "lng": 73.045654,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "CRD",
+      "name": "Mumbai Currey Road",
+      "lat": 18.9937,
+      "lng": 72.83265999999999,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "NIIJ",
+      "name": "Nilaje",
+      "lat": 19.155061999999997,
+      "lng": 73.079908,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "BCT",
+      "name": "Mumbai Central",
+      "lat": 18.970667,
+      "lng": 72.819383,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "UBCN",
+      "name": "Ulhas Bridge Cabin",
+      "lat": 19.246247,
+      "lng": 73.069462,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "DWJN",
+      "name": "Diva JN. Cabin",
+      "lat": 19.188667,
+      "lng": 73.042923,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "DCTL",
+      "name": "Dombivli Ctl",
+      "lat": 19.203604,
+      "lng": 73.08419099999999,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "BVI",
+      "name": "Borivali",
+      "lat": 19.228739,
+      "lng": 72.85641199999999,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "MBQ",
+      "name": "Mumbra",
+      "lat": 19.190223,
+      "lng": 73.02326,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "KLVA",
+      "name": "Kalva",
+      "lat": 19.196049,
+      "lng": 72.997651,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "CLA",
+      "name": "Kurla Jn",
+      "lat": 19.065221,
+      "lng": 72.879375,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "SIN",
+      "name": "Mumbai Sion",
+      "lat": 19.047725,
+      "lng": 72.864262,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "MTN",
+      "name": "Mumbai Matunga",
+      "lat": 19.027347,
+      "lng": 72.84984200000001,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "DR",
+      "name": "Mumbai Dadar Central",
+      "lat": 19.017179,
+      "lng": 72.842972,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "VLDI",
+      "name": "Vithalwadi",
+      "lat": 19.229233999999998,
+      "lng": 73.149051,
+      "kind": "city",
+      "platforms": 2
+    }
+  ],
+  "edges": [
+    {
+      "id": "E001",
+      "from_id": "CSTM",
+      "to_id": "MSD",
+      "length": 0.9,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.836903,
+          18.944481
+        ],
+        [
+          72.83678352,
+          18.94863196
+        ],
+        [
+          72.838561,
+          18.952385
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E002",
+      "from_id": "MSD",
+      "to_id": "SNRD",
+      "length": 1.11,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.838561,
+          18.952385
+        ],
+        [
+          72.83795588,
+          18.957488639999998
+        ],
+        [
+          72.839733,
+          18.962311
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E003",
+      "from_id": "BY",
+      "to_id": "SNRD",
+      "length": 1.77,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.833211,
+          18.97695
+        ],
+        [
+          72.83822868,
+          18.970413139999998
+        ],
+        [
+          72.839733,
+          18.962311
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E004",
+      "from_id": "BY",
+      "to_id": "CHG",
+      "length": 1.1,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.833211,
+          18.97695
+        ],
+        [
+          72.83175432,
+          18.981803260000003
+        ],
+        [
+          72.832659,
+          18.986789
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E005",
+      "from_id": "CRD",
+      "to_id": "MX",
+      "length": 1.58,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.83265999999999,
+          18.9937
+        ],
+        [
+          72.82967563999999,
+          18.98685126
+        ],
+        [
+          72.823908,
+          18.982103
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E006",
+      "from_id": "EPR",
+      "to_id": "PL",
+      "length": 1.47,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.835426,
+          19.00694
+        ],
+        [
+          72.83396551999999,
+          19.000232779999997
+        ],
+        [
+          72.82961999999999,
+          18.994919
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E007",
+      "from_id": "DDR",
+      "to_id": "PR",
+      "length": 1.34,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.84346500000001,
+          19.019731
+        ],
+        [
+          72.84176682,
+          19.01367268
+        ],
+        [
+          72.83750400000001,
+          19.009045
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E008",
+      "from_id": "DR",
+      "to_id": "MRU",
+      "length": 1.34,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.842972,
+          19.017179
+        ],
+        [
+          72.84368626,
+          19.023393019999997
+        ],
+        [
+          72.847143,
+          19.028606
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E009",
+      "from_id": "MTN",
+      "to_id": "SIN",
+      "length": 2.73,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.84984200000001,
+          19.027347
+        ],
+        [
+          72.85460664000001,
+          19.0392664
+        ],
+        [
+          72.864262,
+          19.047725
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E010",
+      "from_id": "CLA",
+      "to_id": "SIN",
+      "length": 2.51,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.879375,
+          19.065221
+        ],
+        [
+          72.87391801999999,
+          19.054659440000002
+        ],
+        [
+          72.864262,
+          19.047725
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E011",
+      "from_id": "CLA",
+      "to_id": "LTT",
+      "length": 1.42,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.879375,
+          19.065221
+        ],
+        [
+          72.88494512,
+          19.06925418
+        ],
+        [
+          72.89173899999999,
+          19.070320000000002
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E012",
+      "from_id": "LTT",
+      "to_id": "VVH",
+      "length": 1.15,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.89173899999999,
+          19.070320000000002
+        ],
+        [
+          72.89338744,
+          19.075442040000006
+        ],
+        [
+          72.897181,
+          19.079258
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E013",
+      "from_id": "GC",
+      "to_id": "VVH",
+      "length": 1.41,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.908591,
+          19.085984999999997
+        ],
+        [
+          72.90369324,
+          19.0812523
+        ],
+        [
+          72.897181,
+          19.079258
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E014",
+      "from_id": "GC",
+      "to_id": "VK",
+      "length": 3.55,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.908591,
+          19.085984999999997
+        ],
+        [
+          72.9153345,
+          19.101339019999998
+        ],
+        [
+          72.928312,
+          19.11196
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E015",
+      "from_id": "KJMG",
+      "to_id": "VK",
+      "length": 1.8,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.928041,
+          19.128181
+        ],
+        [
+          72.93012302000001,
+          19.120103020000002
+        ],
+        [
+          72.928312,
+          19.11196
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E016",
+      "from_id": "BND",
+      "to_id": "KJMG",
+      "length": 1.82,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.93723505,
+          19.14200998
+        ],
+        [
+          72.93429750259999,
+          19.133992204000002
+        ],
+        [
+          72.928041,
+          19.128181
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E017",
+      "from_id": "BND",
+      "to_id": "NHU",
+      "length": 1.72,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.93723505,
+          19.14200998
+        ],
+        [
+          72.9404427026,
+          19.149461743999996
+        ],
+        [
+          72.946683,
+          19.154646
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E018",
+      "from_id": "MLND",
+      "to_id": "NHU",
+      "length": 2.24,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.956933,
+          19.172355
+        ],
+        [
+          72.95393308,
+          19.162270499999995
+        ],
+        [
+          72.946683,
+          19.154646
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E019",
+      "from_id": "MLND",
+      "to_id": "TNA",
+      "length": 2.45,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.956933,
+          19.172355
+        ],
+        [
+          72.96456676000001,
+          19.18127408
+        ],
+        [
+          72.97541700000001,
+          19.185757000000002
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E020",
+      "from_id": "KLVA",
+      "to_id": "TNA",
+      "length": 2.6,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.997651,
+          19.196049
+        ],
+        [
+          72.98776904,
+          19.18823492
+        ],
+        [
+          72.97541700000001,
+          19.185757000000002
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E021",
+      "from_id": "KLVA",
+      "to_id": "MBQ",
+      "length": 2.77,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.997651,
+          19.196049
+        ],
+        [
+          73.01115462,
+          19.19620908
+        ],
+        [
+          73.02326,
+          19.190223
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E022",
+      "from_id": "DIVA",
+      "to_id": "MBQ",
+      "length": 1.97,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.041905,
+          19.188394
+        ],
+        [
+          73.03236301999999,
+          19.187071099999997
+        ],
+        [
+          73.02326,
+          19.190223
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E023",
+      "from_id": "DCTL",
+      "to_id": "DWJN",
+      "length": 4.64,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.08419099999999,
+          19.203604
+        ],
+        [
+          73.06534944,
+          19.19118334
+        ],
+        [
+          73.042923,
+          19.188667
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E024",
+      "from_id": "DI",
+      "to_id": "KOPR",
+      "length": 1.22,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.0869,
+          19.218218
+        ],
+        [
+          73.08319526,
+          19.213694420000003
+        ],
+        [
+          73.077841,
+          19.211345
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E025",
+      "from_id": "DI",
+      "to_id": "THK",
+      "length": 1.41,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.0869,
+          19.218218
+        ],
+        [
+          73.091383,
+          19.22328636
+        ],
+        [
+          73.09767799999999,
+          19.225768000000002
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E026",
+      "from_id": "KYN",
+      "to_id": "THK",
+      "length": 3.51,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.12974,
+          19.234716000000002
+        ],
+        [
+          73.11478276,
+          19.226394560000003
+        ],
+        [
+          73.09767799999999,
+          19.225768000000002
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E027",
+      "from_id": "KYN",
+      "to_id": "VLDI",
+      "length": 2.12,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.12974,
+          19.234716000000002
+        ],
+        [
+          73.14005334000001,
+          19.234292319999998
+        ],
+        [
+          73.149051,
+          19.229233999999998
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E028",
+      "from_id": "DCTL",
+      "to_id": "DI",
+      "length": 1.65,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.08419099999999,
+          19.203604
+        ],
+        [
+          73.08379181999999,
+          19.21123608
+        ],
+        [
+          73.0869,
+          19.218218
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E029",
+      "from_id": "DIVA",
+      "to_id": "KOPR",
+      "length": 4.56,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.041905,
+          19.188394
+        ],
+        [
+          73.05711888,
+          19.20418182
+        ],
+        [
+          73.077841,
+          19.211345
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E030",
+      "from_id": "DWJN",
+      "to_id": "MBQ",
+      "length": 2.07,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.042923,
+          19.188667
+        ],
+        [
+          73.03290478,
+          19.187085439999997
+        ],
+        [
+          73.02326,
+          19.190223
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E031",
+      "from_id": "MRU",
+      "to_id": "SIN",
+      "length": 2.79,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.847143,
+          19.028606
+        ],
+        [
+          72.85340822,
+          19.040219779999997
+        ],
+        [
+          72.864262,
+          19.047725
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E032",
+      "from_id": "DDR",
+      "to_id": "MTN",
+      "length": 1.08,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.84346500000001,
+          19.019731
+        ],
+        [
+          72.84573958,
+          19.02430424
+        ],
+        [
+          72.84984200000001,
+          19.027347
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E033",
+      "from_id": "DR",
+      "to_id": "EPR",
+      "length": 1.39,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.842972,
+          19.017179
+        ],
+        [
+          72.84042768,
+          19.01115398
+        ],
+        [
+          72.835426,
+          19.00694
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E034",
+      "from_id": "CRD",
+      "to_id": "PR",
+      "length": 1.78,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.83265999999999,
+          18.9937
+        ],
+        [
+          72.8332406,
+          19.001953780000004
+        ],
+        [
+          72.83750400000001,
+          19.009045
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E035",
+      "from_id": "CHG",
+      "to_id": "PL",
+      "length": 0.96,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.832659,
+          18.986789
+        ],
+        [
+          72.8301639,
+          18.99048932
+        ],
+        [
+          72.82961999999999,
+          18.994919
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E036",
+      "from_id": "BY",
+      "to_id": "MX",
+      "length": 1.13,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.833211,
+          18.97695
+        ],
+        [
+          72.82794114000001,
+          18.978410139999998
+        ],
+        [
+          72.823908,
+          18.982103
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E037",
+      "from_id": "NSP",
+      "to_id": "VR",
+      "length": 4.1,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.819464,
+          19.418238000000002
+        ],
+        [
+          72.81126022,
+          19.435395260000004
+        ],
+        [
+          72.811737,
+          19.454407
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E038",
+      "from_id": "BSR",
+      "to_id": "NSP",
+      "length": 4.2,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.8322217,
+          19.3824486
+        ],
+        [
+          72.821548122,
+          19.398812376000002
+        ],
+        [
+          72.819464,
+          19.418238000000002
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E039",
+      "from_id": "BSR",
+      "to_id": "NIG",
+      "length": 3.79,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.8322217,
+          19.3824486
+        ],
+        [
+          72.842876682,
+          19.368309676
+        ],
+        [
+          72.845954,
+          19.350875
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E040",
+      "from_id": "BYR",
+      "to_id": "NIG",
+      "length": 4.41,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.85303900000001,
+          19.311766
+        ],
+        [
+          72.84480342000002,
+          19.330470299999995
+        ],
+        [
+          72.845954,
+          19.350875
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E041",
+      "from_id": "BYR",
+      "to_id": "MIRA",
+      "length": 3.51,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.85303900000001,
+          19.311766
+        ],
+        [
+          72.85833154000001,
+          19.296396459999997
+        ],
+        [
+          72.856072,
+          19.280299
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E042",
+      "from_id": "DIC",
+      "to_id": "MIRA",
+      "length": 3.37,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.859587,
+          19.250166
+        ],
+        [
+          72.85421354,
+          19.264810699999998
+        ],
+        [
+          72.856072,
+          19.280299
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E043",
+      "from_id": "BVI",
+      "to_id": "DIC",
+      "length": 2.41,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.85641199999999,
+          19.228739
+        ],
+        [
+          72.85542826000001,
+          19.2398335
+        ],
+        [
+          72.859587,
+          19.250166
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E044",
+      "from_id": "BVI",
+      "to_id": "KILE",
+      "length": 2.73,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.85641199999999,
+          19.228739
+        ],
+        [
+          72.85715755999999,
+          19.216127320000002
+        ],
+        [
+          72.852098,
+          19.204551
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E045",
+      "from_id": "KILE",
+      "to_id": "MDD",
+      "length": 1.97,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.852098,
+          19.204551
+        ],
+        [
+          72.85272944,
+          19.195468639999998
+        ],
+        [
+          72.84917,
+          19.187089
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E046",
+      "from_id": "GMN",
+      "to_id": "MDD",
+      "length": 2.52,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.849389,
+          19.164447
+        ],
+        [
+          72.84656246,
+          19.175741719999998
+        ],
+        [
+          72.84917,
+          19.187089
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E047",
+      "from_id": "GMN",
+      "to_id": "JOS",
+      "length": 3.1,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.849389,
+          19.164447
+        ],
+        [
+          72.85257502000002,
+          19.150460239999997
+        ],
+        [
+          72.84906600000001,
+          19.136550999999997
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E048",
+      "from_id": "ADH",
+      "to_id": "JOS",
+      "length": 2.14,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.84685300000001,
+          19.1174289
+        ],
+        [
+          72.845664848,
+          19.127255509999998
+        ],
+        [
+          72.84906600000001,
+          19.136550999999997
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E049",
+      "from_id": "ADH",
+      "to_id": "VLP",
+      "length": 2.05,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.84685300000001,
+          19.1174289
+        ],
+        [
+          72.84742008800002,
+          19.10796469
+        ],
+        [
+          72.84363,
+          19.099273999999998
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E050",
+      "from_id": "STC",
+      "to_id": "VLP",
+      "length": 1.93,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.84133899999999,
+          19.082018
+        ],
+        [
+          72.84041377999999,
+          19.090920920000002
+        ],
+        [
+          72.84363,
+          19.099273999999998
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E051",
+      "from_id": "KHAR",
+      "to_id": "STC",
+      "length": 1.44,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.840078,
+          19.069166
+        ],
+        [
+          72.83916626,
+          19.075743319999997
+        ],
+        [
+          72.84133899999999,
+          19.082018
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E052",
+      "from_id": "BDTS",
+      "to_id": "KHAR",
+      "length": 0.81,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.840535,
+          19.061911
+        ],
+        [
+          72.8394359,
+          19.065483659999998
+        ],
+        [
+          72.840078,
+          19.069166
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E053",
+      "from_id": "BA",
+      "to_id": "BDTS",
+      "length": 0.83,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.84045439,
+          19.05445443
+        ],
+        [
+          72.8395999066,
+          19.058192388200002
+        ],
+        [
+          72.840535,
+          19.061911
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E054",
+      "from_id": "BA",
+      "to_id": "MM",
+      "length": 1.69,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.84045439,
+          19.05445443
+        ],
+        [
+          72.8453340866,
+          19.0482713082
+        ],
+        [
+          72.84687600000001,
+          19.040547
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E055",
+      "from_id": "MM",
+      "to_id": "MRU",
+      "length": 1.33,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.84687600000001,
+          19.040547
+        ],
+        [
+          72.84844242000001,
+          19.03460854
+        ],
+        [
+          72.847143,
+          19.028606
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E056",
+      "from_id": "CHG",
+      "to_id": "PR",
+      "length": 2.53,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.832659,
+          18.986789
+        ],
+        [
+          72.83241078,
+          18.998498400000003
+        ],
+        [
+          72.83750400000001,
+          19.009045
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E057",
+      "from_id": "BY",
+      "to_id": "PL",
+      "length": 2.03,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.833211,
+          18.97695
+        ],
+        [
+          72.82925922,
+          18.985503579999996
+        ],
+        [
+          72.82961999999999,
+          18.994919
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E058",
+      "from_id": "BCT",
+      "to_id": "MX",
+      "length": 1.36,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.819383,
+          18.970667
+        ],
+        [
+          72.82027318,
+          18.976928
+        ],
+        [
+          72.823908,
+          18.982103
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E059",
+      "from_id": "DIVA",
+      "to_id": "TNA",
+      "length": 6.99,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.041905,
+          19.188394
+        ],
+        [
+          73.00897744000001,
+          19.17909694
+        ],
+        [
+          72.97541700000001,
+          19.185757000000002
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E060",
+      "from_id": "DTVL",
+      "to_id": "DWJN",
+      "length": 1.7,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.059049,
+          19.187012
+        ],
+        [
+          73.05078739999999,
+          19.18590438
+        ],
+        [
+          73.042923,
+          19.188667
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E061",
+      "from_id": "DTVL",
+      "to_id": "NIIJ",
+      "length": 4.17,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.059049,
+          19.187012
+        ],
+        [
+          73.0733125,
+          19.17354008
+        ],
+        [
+          73.079908,
+          19.155061999999997
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E062",
+      "from_id": "NIIJ",
+      "to_id": "TPND",
+      "length": 8.5,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.079908,
+          19.155061999999997
+        ],
+        [
+          73.09275132,
+          19.11787046
+        ],
+        [
+          73.087316,
+          19.078901
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E063",
+      "from_id": "NVRD",
+      "to_id": "TPND",
+      "length": 3.36,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.102716,
+          19.052388999999998
+        ],
+        [
+          73.09183456,
+          19.063796999999997
+        ],
+        [
+          73.087316,
+          19.078901
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E064",
+      "from_id": "KLMG",
+      "to_id": "NVRD",
+      "length": 2.31,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.11494900000001,
+          19.035116
+        ],
+        [
+          73.10675974,
+          19.042284539999997
+        ],
+        [
+          73.102716,
+          19.052388999999998
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E065",
+      "from_id": "KLMC",
+      "to_id": "KLMG",
+      "length": 0.06,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.11480900000001,
+          19.035625
+        ],
+        [
+          73.11494008,
+          19.0353873
+        ],
+        [
+          73.11494900000001,
+          19.035116
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E066",
+      "from_id": "KLMC",
+      "to_id": "PNVL",
+      "length": 5.02,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.11480900000001,
+          19.035625
+        ],
+        [
+          73.12364722000001,
+          19.01410564
+        ],
+        [
+          73.121756,
+          18.990918999999998
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E067",
+      "from_id": "PNVL",
+      "to_id": "SMNE",
+      "length": 4.98,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.121756,
+          18.990918999999998
+        ],
+        [
+          73.13828232,
+          18.97442816
+        ],
+        [
+          73.145524,
+          18.952233
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E068",
+      "from_id": "DIVA",
+      "to_id": "DTVL",
+      "length": 1.81,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.041905,
+          19.188394
+        ],
+        [
+          73.05064284,
+          19.189760279999998
+        ],
+        [
+          73.059049,
+          19.187012
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E069",
+      "from_id": "DWJN",
+      "to_id": "TNA",
+      "length": 7.1,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.042923,
+          19.188667
+        ],
+        [
+          73.00951920000001,
+          19.179111280000004
+        ],
+        [
+          72.97541700000001,
+          19.185757000000002
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E070",
+      "from_id": "GC",
+      "to_id": "LTT",
+      "length": 2.48,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.908591,
+          19.085984999999997
+        ],
+        [
+          72.90204479999998,
+          19.07613026
+        ],
+        [
+          72.89173899999999,
+          19.070320000000002
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E071",
+      "from_id": "CLA",
+      "to_id": "VVH",
+      "length": 2.44,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.879375,
+          19.065221
+        ],
+        [
+          72.88659356,
+          19.07437622
+        ],
+        [
+          72.897181,
+          19.079258
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E072",
+      "from_id": "BCT",
+      "to_id": "BY",
+      "length": 1.61,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.819383,
+          18.970667
+        ],
+        [
+          72.82554304000001,
+          18.97546786
+        ],
+        [
+          72.833211,
+          18.97695
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E073",
+      "from_id": "CHG",
+      "to_id": "MX",
+      "length": 1.06,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.832659,
+          18.986789
+        ],
+        [
+          72.82884582,
+          18.983395879999996
+        ],
+        [
+          72.823908,
+          18.982103
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E074",
+      "from_id": "MM",
+      "to_id": "MTN",
+      "length": 1.5,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.84687600000001,
+          19.040547
+        ],
+        [
+          72.84994300000001,
+          19.03430292
+        ],
+        [
+          72.84984200000001,
+          19.027347
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E075",
+      "from_id": "KLMC",
+      "to_id": "NVRD",
+      "length": 2.26,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.11480900000001,
+          19.035625
+        ],
+        [
+          73.10675082000002,
+          19.04255584
+        ],
+        [
+          73.102716,
+          19.052388999999998
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E076",
+      "from_id": "KLMG",
+      "to_id": "PNVL",
+      "length": 4.97,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.11494900000001,
+          19.035116
+        ],
+        [
+          73.12365614000001,
+          19.013834339999995
+        ],
+        [
+          73.121756,
+          18.990918999999998
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E077",
+      "from_id": "DIVA",
+      "to_id": "DWJN",
+      "length": 0.11,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.041905,
+          19.188394
+        ],
+        [
+          73.04238124000001,
+          19.18865266
+        ],
+        [
+          73.042923,
+          19.188667
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E078",
+      "from_id": "DWJN",
+      "to_id": "KOPR",
+      "length": 4.45,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.042923,
+          19.188667
+        ],
+        [
+          73.05766064000001,
+          19.204196160000002
+        ],
+        [
+          73.077841,
+          19.211345
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E079",
+      "from_id": "MRU",
+      "to_id": "PR",
+      "length": 2.4,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.847143,
+          19.028606
+        ],
+        [
+          72.84467082,
+          19.01766882
+        ],
+        [
+          72.83750400000001,
+          19.009045
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E080",
+      "from_id": "BSR",
+      "to_id": "JCNR",
+      "length": 4.91,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.8322217,
+          19.3824486
+        ],
+        [
+          72.85504698679999,
+          19.3759827214
+        ],
+        [
+          72.87245142,
+          19.35986171
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E081",
+      "from_id": "JCNR",
+      "to_id": "KARD",
+      "length": 5.54,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.87245142,
+          19.35986171
+        ],
+        [
+          72.89858461520001,
+          19.3538064446
+        ],
+        [
+          72.919123,
+          19.33655
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E082",
+      "from_id": "KARD",
+      "to_id": "KHBV",
+      "length": 8.04,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.919123,
+          19.33655
+        ],
+        [
+          72.95599986,
+          19.32461702
+        ],
+        [
+          72.983444,
+          19.297247
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E083",
+      "from_id": "BIRD",
+      "to_id": "KHBV",
+      "length": 7.27,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.045654,
+          19.268544000000002
+        ],
+        [
+          73.01110464,
+          19.275430300000004
+        ],
+        [
+          72.983444,
+          19.297247
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E084",
+      "from_id": "BIRD",
+      "to_id": "DCTL",
+      "length": 8.28,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.045654,
+          19.268544000000002
+        ],
+        [
+          73.0727153,
+          19.240698440000003
+        ],
+        [
+          73.08419099999999,
+          19.203604
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E085",
+      "from_id": "BIRD",
+      "to_id": "KOPR",
+      "length": 7.2,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.045654,
+          19.268544000000002
+        ],
+        [
+          73.06861138,
+          19.243806940000002
+        ],
+        [
+          73.077841,
+          19.211345
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E086",
+      "from_id": "DCTL",
+      "to_id": "KOPR",
+      "length": 1.09,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.08419099999999,
+          19.203604
+        ],
+        [
+          73.08008708,
+          19.206712500000002
+        ],
+        [
+          73.077841,
+          19.211345
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E087",
+      "from_id": "KOPR",
+      "to_id": "UBCN",
+      "length": 3.98,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.077841,
+          19.211345
+        ],
+        [
+          73.06946326,
+          19.227790520000003
+        ],
+        [
+          73.069462,
+          19.246247
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E088",
+      "from_id": "BIRD",
+      "to_id": "UBCN",
+      "length": 3.52,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.045654,
+          19.268544000000002
+        ],
+        [
+          73.06023364,
+          19.26025246
+        ],
+        [
+          73.069462,
+          19.246247
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E089",
+      "from_id": "DCTL",
+      "to_id": "DIVA",
+      "length": 4.75,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.08419099999999,
+          19.203604
+        ],
+        [
+          73.0648732,
+          19.190924680000002
+        ],
+        [
+          73.041905,
+          19.188394
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E090",
+      "from_id": "DCTL",
+      "to_id": "DTVL",
+      "length": 3.22,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.08419099999999,
+          19.203604
+        ],
+        [
+          73.07361103999999,
+          19.192290959999998
+        ],
+        [
+          73.059049,
+          19.187012
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E091",
+      "from_id": "DCTL",
+      "to_id": "UBCN",
+      "length": 4.99,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.08419099999999,
+          19.203604
+        ],
+        [
+          73.07170934,
+          19.22315802
+        ],
+        [
+          73.069462,
+          19.246247
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E092",
+      "from_id": "DTVL",
+      "to_id": "KOPR",
+      "length": 3.35,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.059049,
+          19.187012
+        ],
+        [
+          73.06552504,
+          19.201433540000004
+        ],
+        [
+          73.077841,
+          19.211345
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E093",
+      "from_id": "BIRD",
+      "to_id": "PNVL",
+      "length": 31.89,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.045654,
+          19.268544000000002
+        ],
+        [
+          73.11702000000001,
+          19.138863739999998
+        ],
+        [
+          73.121756,
+          18.990918999999998
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E094",
+      "from_id": "BA",
+      "to_id": "STC",
+      "length": 3.07,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.84045439,
+          19.05445443
+        ],
+        [
+          72.8375890666,
+          19.068342368199996
+        ],
+        [
+          72.84133899999999,
+          19.082018
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E095",
+      "from_id": "BA",
+      "to_id": "KHAR",
+      "length": 1.64,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.84045439,
+          19.05445443
+        ],
+        [
+          72.8385008066,
+          19.0617650482
+        ],
+        [
+          72.840078,
+          19.069166
+        ]
+      ],
+      "geometry_source": "smoothed"
+    },
+    {
+      "id": "E096",
+      "from_id": "DI",
+      "to_id": "DTVL",
+      "length": 4.54,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.0869,
+          19.218218
+        ],
+        [
+          73.07671922,
+          19.199272880000002
+        ],
+        [
+          73.059049,
+          19.187012
+        ]
+      ],
+      "geometry_source": "smoothed"
+    }
+  ]
+}

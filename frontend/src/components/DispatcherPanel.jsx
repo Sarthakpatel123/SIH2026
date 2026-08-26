@@ -2,17 +2,12 @@ import { PauseCircle, PlayCircle, Route, Wrench } from "lucide-react";
 import { useState, useEffect } from "react";
 import { api } from "../api";
 
-<<<<<<< HEAD
 export default function DispatcherPanel({ trains = [], stations = [], edges = [], disaster = {}, disasters = [], selectedTrainId = "", selectedEdgeId = "", onSelectTrain, onSelectEdge }) {
-=======
-export default function DispatcherPanel({ trains = [], stations = [], edges = [], disaster = {}, selectedTrainId = "", selectedEdgeId = "", onSelectTrain, onSelectEdge }) {
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
   const [selected, setSelected] = useState(selectedTrainId);
   const [destination, setDestination] = useState("");
   const [via, setVia] = useState("");
   const [message, setMessage] = useState("");
   const [trackAction, setTrackAction] = useState("flood");
-<<<<<<< HEAD
   const [selectedEdgeIds, setSelectedEdgeIds] = useState([]);
   const selectedTrain = trains.find(t => t.id === selected);
   const selectedEdge = edges.find(e => e.id === selectedEdgeId);
@@ -22,11 +17,6 @@ export default function DispatcherPanel({ trains = [], stations = [], edges = []
     setMessage("");
   };
 
-=======
-  const selectedTrain = trains.find(t => t.id === selected);
-  const selectedEdge = edges.find(e => e.id === selectedEdgeId);
-
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
   useEffect(()=>{ if(selectedTrainId) setSelected(selectedTrainId); },[selectedTrainId]);
   useEffect(()=>{
     if(selectedTrain && !destination) setDestination(selectedTrain.route[selectedTrain.route.length-1] || "");
@@ -40,7 +30,6 @@ export default function DispatcherPanel({ trains = [], stations = [], edges = []
     } catch(e){ setMessage(e.message); }
   };
   const applyTrack = async () => {
-<<<<<<< HEAD
     // Multiple tracks can be actioned together, e.g. two track failures at once.
     const ids = selectedEdgeIds.length ? selectedEdgeIds : (selectedEdgeId ? [selectedEdgeId] : []);
     if(!ids.length) return;
@@ -57,23 +46,13 @@ export default function DispatcherPanel({ trains = [], stations = [], edges = []
         setMessage(result.ok ? `${ids[0]} · ${trackAction.toUpperCase()} APPLIED` : result.error);
       }
       setSelectedEdgeIds([]);
-=======
-    if(!selectedEdgeId) return;
-    try{
-      const result=await api.trackControl(selectedEdgeId, trackAction, 42);
-      setMessage(result.ok ? `${selectedEdgeId} · ${trackAction.toUpperCase()} APPLIED` : result.error);
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
     }catch(e){setMessage(e.message);}
   };
 
   const visible = trains.filter(t=>t.started && t.status!=="available");
   return <div className="card dispatcher">
     <div className="panel-head"><div><div className="section-kicker">SIGNALLER / DISPATCHER</div><h3>Manual authority</h3></div><span className="status-chip neutral">HUMAN-IN-THE-LOOP</span></div>
-<<<<<<< HEAD
     <div className="manual-tabs-label train-section"><span className="section-dot" /> TRAIN CONTROL <small>ROUTING AUTHORITY</small></div>
-=======
-    <div className="manual-tabs-label">TRAIN CONTROL</div>
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
     <div className="route-control">
       <div className="route-form-row">
         <select value={selected} onChange={e=>{setSelected(e.target.value);onSelectTrain?.(e.target.value);setMessage("");setDestination("");}}>
@@ -88,7 +67,6 @@ export default function DispatcherPanel({ trains = [], stations = [], edges = []
       {selectedTrain && <div className="mini-status">{selectedTrain.service_id||selectedTrain.id} · {selectedTrain.status.toUpperCase()} · click it on the map for full detail</div>}
       {message && <div className="route-message">{message}</div>}
     </div>
-<<<<<<< HEAD
     <div className="manual-tabs-label infra-section"><span className="section-dot" /> INFRASTRUCTURE CONTROL <small>TRACK AUTHORITY</small></div>
     <div className="track-control">
       <div className="action-group-label">TRACK TARGET(S) <small>· select one or more to fail together</small></div>
@@ -119,16 +97,6 @@ export default function DispatcherPanel({ trains = [], stations = [], edges = []
           ))}
         </div>
       )}
-=======
-    <div className="manual-tabs-label">INFRASTRUCTURE CONTROL</div>
-    <div className="track-control">
-      <select value={selectedEdgeId} onChange={e=>onSelectEdge?.(e.target.value)}><option value="">SELECT TRACK</option>{edges.map(e=><option key={e.id} value={e.id}>{e.id} · {e.from_id} ↔ {e.to_id}</option>)}</select>
-      <select value={trackAction} onChange={e=>setTrackAction(e.target.value)}>
-        <option value="flood">SIMULATE FLOOD</option><option value="track_failure">SIMULATE FAILURE</option><option value="block">BLOCK TRACK</option><option value="clear">CLEAR TRACK</option>
-      </select>
-      <button className="route-apply" onClick={applyTrack} disabled={!selectedEdgeId}><Wrench size={13}/> APPLY TRACK ACTION</button>
-      {selectedEdge && <div className={`track-status ${selectedEdge.blocked?"blocked":"clear"}`}>{selectedEdge.id} · {selectedEdge.blocked?"BLOCKED — ROUTING PROHIBITED":"CLEAR — SERVICE AVAILABLE"} · click it on the map for full detail</div>}
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
     </div>
     <details className="dispatcher-list-wrap">
       <summary>ACTIVE SERVICES · {visible.length}</summary>

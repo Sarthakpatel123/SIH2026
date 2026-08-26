@@ -1,0 +1,573 @@
+{
+ "stations": [
+  {
+   "id": "NZM",
+   "name": "Hazrat Nizamuddin",
+   "lat": 28.58917,
+   "lng": 77.25417,
+   "kind": "hub",
+   "platforms": 9,
+   "verified": true
+  },
+  {
+   "id": "LPNR",
+   "name": "Lajpat Nagar",
+   "lat": 28.57479,
+   "lng": 77.22708,
+   "kind": "city",
+   "platforms": 4,
+   "verified": true
+  },
+  {
+   "id": "SWNR",
+   "name": "Sewa Nagar",
+   "lat": 28.57729,
+   "lng": 77.22199,
+   "kind": "city",
+   "platforms": 2,
+   "verified": false
+  },
+  {
+   "id": "LDCY",
+   "name": "Lodhi Colony",
+   "lat": 28.5798,
+   "lng": 77.2169,
+   "kind": "city",
+   "platforms": 4,
+   "verified": true
+  },
+  {
+   "id": "SOJ",
+   "name": "Sarojini Nagar",
+   "lat": 28.5811,
+   "lng": 77.2014,
+   "kind": "city",
+   "platforms": 2,
+   "verified": false
+  },
+  {
+   "id": "DSJ",
+   "name": "Delhi Safdarjung",
+   "lat": 28.5824,
+   "lng": 77.1859,
+   "kind": "hub",
+   "platforms": 3,
+   "verified": true
+  },
+  {
+   "id": "CNKP",
+   "name": "Chanakyapuri",
+   "lat": 28.59317,
+   "lng": 77.17917,
+   "kind": "city",
+   "platforms": 2,
+   "verified": false
+  },
+  {
+   "id": "SDPR",
+   "name": "Sardar Patel Marg",
+   "lat": 28.60393,
+   "lng": 77.17243,
+   "kind": "city",
+   "platforms": 2,
+   "verified": false
+  },
+  {
+   "id": "BRSQ",
+   "name": "Barar Square",
+   "lat": 28.6147,
+   "lng": 77.1657,
+   "kind": "city",
+   "platforms": 2,
+   "verified": false
+  },
+  {
+   "id": "DLPI",
+   "name": "Delhi Indrapuri",
+   "lat": 28.62547,
+   "lng": 77.15897,
+   "kind": "city",
+   "platforms": 2,
+   "verified": false
+  },
+  {
+   "id": "NVHR",
+   "name": "Naraina Vihar",
+   "lat": 28.63623,
+   "lng": 77.15223,
+   "kind": "city",
+   "platforms": 2,
+   "verified": false
+  },
+  {
+   "id": "KRTN",
+   "name": "Kirti Nagar",
+   "lat": 28.647,
+   "lng": 77.1455,
+   "kind": "hub",
+   "platforms": 2,
+   "verified": true
+  },
+  {
+   "id": "PTNR",
+   "name": "Patel Nagar",
+   "lat": 28.6603,
+   "lng": 77.1568,
+   "kind": "hub",
+   "platforms": 6,
+   "verified": true
+  },
+  {
+   "id": "DBSI",
+   "name": "Dayabasti",
+   "lat": 28.66168,
+   "lng": 77.17159,
+   "kind": "city",
+   "platforms": 2,
+   "verified": false
+  },
+  {
+   "id": "DEE",
+   "name": "Delhi Sarai Rohilla",
+   "lat": 28.66306,
+   "lng": 77.18639,
+   "kind": "hub",
+   "platforms": 5,
+   "verified": true
+  },
+  {
+   "id": "DKZ",
+   "name": "Delhi Kishanganj",
+   "lat": 28.66083,
+   "lng": 77.20159,
+   "kind": "city",
+   "platforms": 2,
+   "verified": false
+  },
+  {
+   "id": "DSB",
+   "name": "Sadar Bazar",
+   "lat": 28.6586,
+   "lng": 77.2168,
+   "kind": "hub",
+   "platforms": 4,
+   "verified": true
+  },
+  {
+   "id": "NDLS",
+   "name": "New Delhi",
+   "lat": 28.6428,
+   "lng": 77.21908,
+   "kind": "hub",
+   "platforms": 16,
+   "verified": true
+  },
+  {
+   "id": "CSB",
+   "name": "Shivaji Bridge",
+   "lat": 28.6336,
+   "lng": 77.2262,
+   "kind": "city",
+   "platforms": 4,
+   "verified": true
+  },
+  {
+   "id": "TKJ",
+   "name": "Tilak Bridge",
+   "lat": 28.6283,
+   "lng": 77.2375,
+   "kind": "city",
+   "platforms": 4,
+   "verified": true
+  },
+  {
+   "id": "PGMD",
+   "name": "Pragati Maidan",
+   "lat": 28.6155,
+   "lng": 77.2474,
+   "kind": "city",
+   "platforms": 2,
+   "verified": true
+  }
+ ],
+ "edges": [
+  {
+   "id": "DL001",
+   "from_id": "NZM",
+   "to_id": "LPNR",
+   "length": 3.09,
+   "capacity": 2,
+   "geometry": [
+    [
+     77.25417,
+     28.58917
+    ],
+    [
+     77.22708,
+     28.57479
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "DL002",
+   "from_id": "LPNR",
+   "to_id": "SWNR",
+   "length": 0.57,
+   "capacity": 2,
+   "geometry": [
+    [
+     77.22708,
+     28.57479
+    ],
+    [
+     77.22199,
+     28.57729
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "DL003",
+   "from_id": "SWNR",
+   "to_id": "LDCY",
+   "length": 0.57,
+   "capacity": 2,
+   "geometry": [
+    [
+     77.22199,
+     28.57729
+    ],
+    [
+     77.2169,
+     28.5798
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "DL004",
+   "from_id": "LDCY",
+   "to_id": "SOJ",
+   "length": 1.52,
+   "capacity": 2,
+   "geometry": [
+    [
+     77.2169,
+     28.5798
+    ],
+    [
+     77.2014,
+     28.5811
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "DL005",
+   "from_id": "SOJ",
+   "to_id": "DSJ",
+   "length": 1.52,
+   "capacity": 2,
+   "geometry": [
+    [
+     77.2014,
+     28.5811
+    ],
+    [
+     77.1859,
+     28.5824
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "DL006",
+   "from_id": "DSJ",
+   "to_id": "CNKP",
+   "length": 1.37,
+   "capacity": 2,
+   "geometry": [
+    [
+     77.1859,
+     28.5824
+    ],
+    [
+     77.17917,
+     28.59317
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "DL007",
+   "from_id": "CNKP",
+   "to_id": "SDPR",
+   "length": 1.37,
+   "capacity": 2,
+   "geometry": [
+    [
+     77.17917,
+     28.59317
+    ],
+    [
+     77.17243,
+     28.60393
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "DL008",
+   "from_id": "SDPR",
+   "to_id": "BRSQ",
+   "length": 1.37,
+   "capacity": 2,
+   "geometry": [
+    [
+     77.17243,
+     28.60393
+    ],
+    [
+     77.1657,
+     28.6147
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "DL009",
+   "from_id": "BRSQ",
+   "to_id": "DLPI",
+   "length": 1.37,
+   "capacity": 2,
+   "geometry": [
+    [
+     77.1657,
+     28.6147
+    ],
+    [
+     77.15897,
+     28.62547
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "DL010",
+   "from_id": "DLPI",
+   "to_id": "NVHR",
+   "length": 1.37,
+   "capacity": 2,
+   "geometry": [
+    [
+     77.15897,
+     28.62547
+    ],
+    [
+     77.15223,
+     28.63623
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "DL011",
+   "from_id": "NVHR",
+   "to_id": "KRTN",
+   "length": 1.37,
+   "capacity": 2,
+   "geometry": [
+    [
+     77.15223,
+     28.63623
+    ],
+    [
+     77.1455,
+     28.647
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "DL012",
+   "from_id": "KRTN",
+   "to_id": "PTNR",
+   "length": 1.84,
+   "capacity": 2,
+   "geometry": [
+    [
+     77.1455,
+     28.647
+    ],
+    [
+     77.1568,
+     28.6603
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "DL013",
+   "from_id": "PTNR",
+   "to_id": "DBSI",
+   "length": 1.45,
+   "capacity": 2,
+   "geometry": [
+    [
+     77.1568,
+     28.6603
+    ],
+    [
+     77.17159,
+     28.66168
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "DL014",
+   "from_id": "DBSI",
+   "to_id": "DEE",
+   "length": 1.45,
+   "capacity": 2,
+   "geometry": [
+    [
+     77.17159,
+     28.66168
+    ],
+    [
+     77.18639,
+     28.66306
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "DL015",
+   "from_id": "DEE",
+   "to_id": "DKZ",
+   "length": 1.5,
+   "capacity": 2,
+   "geometry": [
+    [
+     77.18639,
+     28.66306
+    ],
+    [
+     77.20159,
+     28.66083
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "DL016",
+   "from_id": "DKZ",
+   "to_id": "DSB",
+   "length": 1.5,
+   "capacity": 2,
+   "geometry": [
+    [
+     77.20159,
+     28.66083
+    ],
+    [
+     77.2168,
+     28.6586
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "DL017",
+   "from_id": "DSB",
+   "to_id": "NDLS",
+   "length": 1.77,
+   "capacity": 2,
+   "geometry": [
+    [
+     77.2168,
+     28.6586
+    ],
+    [
+     77.21908,
+     28.6428
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "DL018",
+   "from_id": "NDLS",
+   "to_id": "CSB",
+   "length": 1.24,
+   "capacity": 2,
+   "geometry": [
+    [
+     77.21908,
+     28.6428
+    ],
+    [
+     77.2262,
+     28.6336
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "DL019",
+   "from_id": "CSB",
+   "to_id": "TKJ",
+   "length": 1.25,
+   "capacity": 2,
+   "geometry": [
+    [
+     77.2262,
+     28.6336
+    ],
+    [
+     77.2375,
+     28.6283
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "DL020",
+   "from_id": "TKJ",
+   "to_id": "PGMD",
+   "length": 1.72,
+   "capacity": 2,
+   "geometry": [
+    [
+     77.2375,
+     28.6283
+    ],
+    [
+     77.2474,
+     28.6155
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  },
+  {
+   "id": "DL021",
+   "from_id": "PGMD",
+   "to_id": "NZM",
+   "length": 3.0,
+   "capacity": 2,
+   "geometry": [
+    [
+     77.2474,
+     28.6155
+    ],
+    [
+     77.25417,
+     28.58917
+    ]
+   ],
+   "geometry_source": "anchor_interpolated"
+  }
+ ]
+}

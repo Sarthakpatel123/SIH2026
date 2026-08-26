@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 FROM python:3.12-slim
 
 WORKDIR /app
@@ -9,9 +8,24 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy application source
 COPY app ./app
+COPY tools ./tools
+
+# Build the Maharashtra geodata artifact at IMAGE BUILD time, not container
+# start time. This was previously chained into the runtime CMD with `&&`,
+# which meant a flaky download or an unreachable Gist at *boot* would take
+# down the entire backend (every region, not just Maharashtra) because
+# app/network_catalog.py imports network_maharashtra_full.py unconditionally,
+# and that module raises on import if maharashtra_full.json is missing.
+# Building it here means: (1) runtime never depends on network access,
+# (2) a bad build fails `docker build`, loudly, instead of failing silently
+# in production at container restart, (3) the artifact ships baked into the
+# image like every other region's data file already does.
+RUN python tools/build_full_maharashtra.py
+RUN python tools/validate_network.py /app/app/data/maharashtra_full.json
 
 # Non-root user for security
-RUN useradd -m appuser
+RUN useradd -m appuser \
+    && chown -R appuser:appuser /app
 USER appuser
 
 EXPOSE 8000
@@ -19,27 +33,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/servers')"
 
-=======
-FROM python:3.11-slim
-
-WORKDIR /app
-
-# ortools' CP-SAT solver ships a native extension that dynamically links against
-# libgomp (OpenMP) and libstdc++. Neither is guaranteed to be present on the
-# slim base image, and its absence causes an ImportError deep inside
-# `import ortools.sat.python.cp_model` (surfaces as a bare traceback through
-# importlib with no obvious "ortools" mention). Install them explicitly.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends libgomp1 libstdc++6 \
-    && rm -rf /var/lib/apt/lists/*
-
-COPY requirements.txt .
-RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir -r requirements.txt
-
-COPY app ./app
-
-EXPOSE 8000
-
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

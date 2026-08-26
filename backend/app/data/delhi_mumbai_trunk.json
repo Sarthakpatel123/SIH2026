@@ -1,0 +1,474 @@
+{
+  "stations": [
+    {
+      "id": "DLI",
+      "name": "Delhi Jn",
+      "lat": 28.661,
+      "lng": 77.2277,
+      "kind": "hub",
+      "platforms": 16,
+      "verified": true
+    },
+    {
+      "id": "MTJ",
+      "name": "Mathura Jn",
+      "lat": 27.4781,
+      "lng": 77.6722,
+      "kind": "hub",
+      "platforms": 14,
+      "verified": true
+    },
+    {
+      "id": "AGC",
+      "name": "Agra Cantt",
+      "lat": 27.15889,
+      "lng": 77.99056,
+      "kind": "hub",
+      "platforms": 6,
+      "verified": true
+    },
+    {
+      "id": "DHO",
+      "name": "Dholpur Jn",
+      "lat": 26.6964,
+      "lng": 77.906,
+      "kind": "city",
+      "platforms": 5,
+      "verified": true
+    },
+    {
+      "id": "MRA",
+      "name": "Morena",
+      "lat": 26.5006,
+      "lng": 78.0039,
+      "kind": "city",
+      "platforms": 3,
+      "verified": true
+    },
+    {
+      "id": "GWL",
+      "name": "Gwalior Jn",
+      "lat": 26.21611,
+      "lng": 78.18194,
+      "kind": "hub",
+      "platforms": 6,
+      "verified": true
+    },
+    {
+      "id": "JHS",
+      "name": "Jhansi Jn",
+      "lat": 25.4439,
+      "lng": 78.5534,
+      "kind": "hub",
+      "platforms": 8,
+      "verified": true
+    },
+    {
+      "id": "LAR",
+      "name": "Lalitpur Jn",
+      "lat": 24.6882,
+      "lng": 78.3959,
+      "kind": "hub",
+      "platforms": 3,
+      "verified": true
+    },
+    {
+      "id": "BINA",
+      "name": "Bina Jn",
+      "lat": 24.171187,
+      "lng": 78.185186,
+      "kind": "hub",
+      "platforms": 6,
+      "verified": true
+    },
+    {
+      "id": "BPL",
+      "name": "Bhopal Jn",
+      "lat": 23.267212,
+      "lng": 77.41297,
+      "kind": "hub",
+      "platforms": 6,
+      "verified": true
+    },
+    {
+      "id": "ET",
+      "name": "Itarsi Jn",
+      "lat": 22.608,
+      "lng": 77.767,
+      "kind": "hub",
+      "platforms": 7,
+      "verified": true
+    },
+    {
+      "id": "KNW",
+      "name": "Khandwa Jn",
+      "lat": 21.824,
+      "lng": 76.353,
+      "kind": "hub",
+      "platforms": 6,
+      "verified": true
+    },
+    {
+      "id": "BSL",
+      "name": "Bhusaval Jn",
+      "lat": 21.0469,
+      "lng": 75.788,
+      "kind": "hub",
+      "platforms": 9,
+      "verified": true
+    },
+    {
+      "id": "MMR",
+      "name": "Manmad Jn",
+      "lat": 20.2498,
+      "lng": 74.4384,
+      "kind": "hub",
+      "platforms": 6,
+      "verified": true
+    },
+    {
+      "id": "NK",
+      "name": "Nasik Road",
+      "lat": 19.9472,
+      "lng": 73.8421,
+      "kind": "hub",
+      "platforms": 4,
+      "verified": true
+    },
+    {
+      "id": "IGP",
+      "name": "Igatpuri",
+      "lat": 19.6946,
+      "lng": 73.5622,
+      "kind": "city",
+      "platforms": 4,
+      "verified": true
+    },
+    {
+      "id": "KYN",
+      "name": "Kalyan Jn",
+      "lat": 19.234716,
+      "lng": 73.12974,
+      "kind": "hub",
+      "platforms": 8,
+      "verified": true
+    },
+    {
+      "id": "CSTM",
+      "name": "Mumbai Cst",
+      "lat": 18.944481,
+      "lng": 72.836903,
+      "kind": "hub",
+      "platforms": 18,
+      "verified": true
+    }
+  ],
+  "edges": [
+    {
+      "id": "DM001",
+      "from_id": "DLI",
+      "to_id": "MTJ",
+      "length": 138.57,
+      "capacity": 2,
+      "geometry": [
+        [
+          77.2277,
+          28.661
+        ],
+        [
+          77.6722,
+          27.4781
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DM002",
+      "from_id": "MTJ",
+      "to_id": "AGC",
+      "length": 47.42,
+      "capacity": 2,
+      "geometry": [
+        [
+          77.6722,
+          27.4781
+        ],
+        [
+          77.99056,
+          27.15889
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DM003",
+      "from_id": "AGC",
+      "to_id": "DHO",
+      "length": 52.11,
+      "capacity": 1,
+      "geometry": [
+        [
+          77.99056,
+          27.15889
+        ],
+        [
+          77.906,
+          26.6964
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DM004",
+      "from_id": "DHO",
+      "to_id": "MRA",
+      "length": 23.85,
+      "capacity": 1,
+      "geometry": [
+        [
+          77.906,
+          26.6964
+        ],
+        [
+          78.0039,
+          26.5006
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DM005",
+      "from_id": "MRA",
+      "to_id": "GWL",
+      "length": 36.27,
+      "capacity": 1,
+      "geometry": [
+        [
+          78.0039,
+          26.5006
+        ],
+        [
+          78.18194,
+          26.21611
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DM006",
+      "from_id": "GWL",
+      "to_id": "JHS",
+      "length": 93.57,
+      "capacity": 2,
+      "geometry": [
+        [
+          78.18194,
+          26.21611
+        ],
+        [
+          78.5534,
+          25.4439
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DM007",
+      "from_id": "JHS",
+      "to_id": "LAR",
+      "length": 85.51,
+      "capacity": 1,
+      "geometry": [
+        [
+          78.5534,
+          25.4439
+        ],
+        [
+          78.3959,
+          24.6882
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DM008",
+      "from_id": "LAR",
+      "to_id": "BINA",
+      "length": 61.32,
+      "capacity": 1,
+      "geometry": [
+        [
+          78.3959,
+          24.6882
+        ],
+        [
+          78.185186,
+          24.171187
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DM009",
+      "from_id": "BINA",
+      "to_id": "BPL",
+      "length": 127.61,
+      "capacity": 2,
+      "geometry": [
+        [
+          78.185186,
+          24.171187
+        ],
+        [
+          77.41297,
+          23.267212
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DM010",
+      "from_id": "BPL",
+      "to_id": "ET",
+      "length": 81.78,
+      "capacity": 2,
+      "geometry": [
+        [
+          77.41297,
+          23.267212
+        ],
+        [
+          77.767,
+          22.608
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DM011",
+      "from_id": "ET",
+      "to_id": "KNW",
+      "length": 169.66,
+      "capacity": 1,
+      "geometry": [
+        [
+          77.767,
+          22.608
+        ],
+        [
+          76.353,
+          21.824
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DM012",
+      "from_id": "KNW",
+      "to_id": "BSL",
+      "length": 104.34,
+      "capacity": 2,
+      "geometry": [
+        [
+          76.353,
+          21.824
+        ],
+        [
+          75.788,
+          21.0469
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DM013",
+      "from_id": "BSL",
+      "to_id": "MMR",
+      "length": 166.06,
+      "capacity": 2,
+      "geometry": [
+        [
+          75.788,
+          21.0469
+        ],
+        [
+          74.4384,
+          20.2498
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DM014",
+      "from_id": "MMR",
+      "to_id": "NK",
+      "length": 70.78,
+      "capacity": 1,
+      "geometry": [
+        [
+          74.4384,
+          20.2498
+        ],
+        [
+          73.8421,
+          19.9472
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DM015",
+      "from_id": "NK",
+      "to_id": "IGP",
+      "length": 40.57,
+      "capacity": 1,
+      "geometry": [
+        [
+          73.8421,
+          19.9472
+        ],
+        [
+          73.5622,
+          19.6946
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DM016",
+      "from_id": "IGP",
+      "to_id": "KYN",
+      "length": 68.34,
+      "capacity": 1,
+      "geometry": [
+        [
+          73.5622,
+          19.6946
+        ],
+        [
+          73.12974,
+          19.234716
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "DM017",
+      "from_id": "KYN",
+      "to_id": "CSTM",
+      "length": 44.59,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.12974,
+          19.234716
+        ],
+        [
+          72.836903,
+          18.944481
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    }
+  ]
+}

@@ -1,13 +1,12 @@
 services:
   backend:
     build: ./backend
-<<<<<<< HEAD
     container_name: railtwin-backend
     ports:
       - "8000:8000"
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/servers')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen(\"http://localhost:8000/api/servers\")"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -17,22 +16,8 @@ services:
     build: ./frontend
     container_name: railtwin-frontend
     ports:
-      - "5173:80"
+      - "3000:80"
     restart: unless-stopped
     depends_on:
       backend:
         condition: service_healthy
-=======
-    ports:
-      - "8000:8000"
-
-  frontend:
-    build: ./frontend
-    ports:
-      - "5173:5173"
-    environment:
-      - VITE_WS_URL=ws://localhost:8000/ws/state
-      - VITE_API_URL=http://localhost:8000
-    depends_on:
-      - backend
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16

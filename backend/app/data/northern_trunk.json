@@ -1,0 +1,690 @@
+{
+  "stations": [
+    {
+      "id": "DLI",
+      "name": "Delhi Jn",
+      "lat": 28.661,
+      "lng": 77.2277,
+      "kind": "hub",
+      "platforms": 16,
+      "verified": true
+    },
+    {
+      "id": "SZM",
+      "name": "Subzi Mandi",
+      "lat": 28.72676,
+      "lng": 77.18558,
+      "kind": "city",
+      "platforms": 2,
+      "verified": false
+    },
+    {
+      "id": "ANDI",
+      "name": "Adarsh Nagar Delhi",
+      "lat": 28.79252,
+      "lng": 77.14346,
+      "kind": "city",
+      "platforms": 2,
+      "verified": false
+    },
+    {
+      "id": "NUR",
+      "name": "Narela",
+      "lat": 28.85828,
+      "lng": 77.10134,
+      "kind": "city",
+      "platforms": 2,
+      "verified": false
+    },
+    {
+      "id": "RDDE",
+      "name": "Rathdhana",
+      "lat": 28.92404,
+      "lng": 77.05922,
+      "kind": "city",
+      "platforms": 2,
+      "verified": false
+    },
+    {
+      "id": "SNP",
+      "name": "Sonipat Jn",
+      "lat": 28.9898,
+      "lng": 77.0171,
+      "kind": "hub",
+      "platforms": 5,
+      "verified": true
+    },
+    {
+      "id": "GNU",
+      "name": "Ganaur",
+      "lat": 29.12287,
+      "lng": 76.9994,
+      "kind": "city",
+      "platforms": 2,
+      "verified": false
+    },
+    {
+      "id": "SMK",
+      "name": "Samalkha",
+      "lat": 29.25593,
+      "lng": 76.9817,
+      "kind": "city",
+      "platforms": 2,
+      "verified": false
+    },
+    {
+      "id": "PNP",
+      "name": "Panipat Jn",
+      "lat": 29.389,
+      "lng": 76.964,
+      "kind": "hub",
+      "platforms": 5,
+      "verified": true
+    },
+    {
+      "id": "GRA",
+      "name": "Gharaunda",
+      "lat": 29.54185,
+      "lng": 76.96675,
+      "kind": "city",
+      "platforms": 2,
+      "verified": false
+    },
+    {
+      "id": "KUN",
+      "name": "Karnal",
+      "lat": 29.6947,
+      "lng": 76.9695,
+      "kind": "city",
+      "platforms": 3,
+      "verified": true
+    },
+    {
+      "id": "TRR",
+      "name": "Taraori",
+      "lat": 29.7863,
+      "lng": 76.9303,
+      "kind": "city",
+      "platforms": 2,
+      "verified": false
+    },
+    {
+      "id": "NLKR",
+      "name": "Nilokheri",
+      "lat": 29.8779,
+      "lng": 76.8911,
+      "kind": "city",
+      "platforms": 2,
+      "verified": false
+    },
+    {
+      "id": "KKDE",
+      "name": "Kurukshetra Jn",
+      "lat": 29.9695,
+      "lng": 76.8519,
+      "kind": "hub",
+      "platforms": 5,
+      "verified": true
+    },
+    {
+      "id": "SHDM",
+      "name": "Shahabad Markanda",
+      "lat": 30.15385,
+      "lng": 76.8403,
+      "kind": "city",
+      "platforms": 2,
+      "verified": false
+    },
+    {
+      "id": "UMB",
+      "name": "Ambala Cantt Jn",
+      "lat": 30.3382,
+      "lng": 76.8287,
+      "kind": "hub",
+      "platforms": 7,
+      "verified": true
+    },
+    {
+      "id": "RPJ",
+      "name": "Rajpura Jn",
+      "lat": 30.4862,
+      "lng": 76.59365,
+      "kind": "hub",
+      "platforms": 3,
+      "verified": true
+    },
+    {
+      "id": "SRD",
+      "name": "Sirhind Jn",
+      "lat": 30.59709,
+      "lng": 76.40939,
+      "kind": "city",
+      "platforms": 2,
+      "verified": false
+    },
+    {
+      "id": "KNN",
+      "name": "Khanna",
+      "lat": 30.70797,
+      "lng": 76.22513,
+      "kind": "city",
+      "platforms": 3,
+      "verified": true
+    },
+    {
+      "id": "LDH",
+      "name": "Ludhiana Jn",
+      "lat": 30.912,
+      "lng": 75.848,
+      "kind": "hub",
+      "platforms": 7,
+      "verified": true
+    },
+    {
+      "id": "PHR",
+      "name": "Phillaur Jn",
+      "lat": 31.04367,
+      "lng": 75.776,
+      "kind": "city",
+      "platforms": 2,
+      "verified": false
+    },
+    {
+      "id": "PGW",
+      "name": "Phagwara Jn",
+      "lat": 31.17533,
+      "lng": 75.704,
+      "kind": "city",
+      "platforms": 2,
+      "verified": false
+    },
+    {
+      "id": "JRC",
+      "name": "Jalandhar Cantt",
+      "lat": 31.307,
+      "lng": 75.632,
+      "kind": "hub",
+      "platforms": 4,
+      "verified": true
+    },
+    {
+      "id": "RYM",
+      "name": "Ramidi Halt",
+      "lat": 31.46595,
+      "lng": 75.40784,
+      "kind": "depot",
+      "platforms": 1,
+      "verified": true
+    },
+    {
+      "id": "DIW",
+      "name": "Dhilwan",
+      "lat": 31.49895,
+      "lng": 75.33501,
+      "kind": "yard",
+      "platforms": 2,
+      "verified": true
+    },
+    {
+      "id": "ASR",
+      "name": "Amritsar Jn",
+      "lat": 31.63278,
+      "lng": 74.86722,
+      "kind": "hub",
+      "platforms": 10,
+      "verified": true
+    }
+  ],
+  "edges": [
+    {
+      "id": "NR001",
+      "from_id": "DLI",
+      "to_id": "SZM",
+      "length": 8.39,
+      "capacity": 2,
+      "geometry": [
+        [
+          77.2277,
+          28.661
+        ],
+        [
+          77.18558,
+          28.726760000000002
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "NR002",
+      "from_id": "SZM",
+      "to_id": "ANDI",
+      "length": 8.39,
+      "capacity": 1,
+      "geometry": [
+        [
+          77.18558,
+          28.726760000000002
+        ],
+        [
+          77.14346,
+          28.79252
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "NR003",
+      "from_id": "ANDI",
+      "to_id": "NUR",
+      "length": 8.38,
+      "capacity": 1,
+      "geometry": [
+        [
+          77.14346,
+          28.79252
+        ],
+        [
+          77.10134,
+          28.85828
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "NR004",
+      "from_id": "NUR",
+      "to_id": "RDDE",
+      "length": 8.38,
+      "capacity": 1,
+      "geometry": [
+        [
+          77.10134,
+          28.85828
+        ],
+        [
+          77.05922,
+          28.924039999999998
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "NR005",
+      "from_id": "RDDE",
+      "to_id": "SNP",
+      "length": 8.38,
+      "capacity": 1,
+      "geometry": [
+        [
+          77.05922,
+          28.924039999999998
+        ],
+        [
+          77.0171,
+          28.9898
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "NR006",
+      "from_id": "SNP",
+      "to_id": "GNU",
+      "length": 14.9,
+      "capacity": 1,
+      "geometry": [
+        [
+          77.0171,
+          28.9898
+        ],
+        [
+          76.9994,
+          29.122866666666667
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "NR007",
+      "from_id": "GNU",
+      "to_id": "SMK",
+      "length": 14.9,
+      "capacity": 1,
+      "geometry": [
+        [
+          76.9994,
+          29.122866666666667
+        ],
+        [
+          76.9817,
+          29.25593333333333
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "NR008",
+      "from_id": "SMK",
+      "to_id": "PNP",
+      "length": 14.9,
+      "capacity": 1,
+      "geometry": [
+        [
+          76.9817,
+          29.25593333333333
+        ],
+        [
+          76.964,
+          29.389
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "NR009",
+      "from_id": "PNP",
+      "to_id": "GRA",
+      "length": 17.0,
+      "capacity": 2,
+      "geometry": [
+        [
+          76.964,
+          29.389
+        ],
+        [
+          76.96674999999999,
+          29.54185
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "NR010",
+      "from_id": "GRA",
+      "to_id": "KUN",
+      "length": 17.0,
+      "capacity": 1,
+      "geometry": [
+        [
+          76.96674999999999,
+          29.54185
+        ],
+        [
+          76.9695,
+          29.6947
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "NR011",
+      "from_id": "KUN",
+      "to_id": "TRR",
+      "length": 10.87,
+      "capacity": 1,
+      "geometry": [
+        [
+          76.9695,
+          29.6947
+        ],
+        [
+          76.9303,
+          29.7863
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "NR012",
+      "from_id": "TRR",
+      "to_id": "NLKR",
+      "length": 10.86,
+      "capacity": 1,
+      "geometry": [
+        [
+          76.9303,
+          29.7863
+        ],
+        [
+          76.8911,
+          29.8779
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "NR013",
+      "from_id": "NLKR",
+      "to_id": "KKDE",
+      "length": 10.86,
+      "capacity": 1,
+      "geometry": [
+        [
+          76.8911,
+          29.8779
+        ],
+        [
+          76.8519,
+          29.9695
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "NR014",
+      "from_id": "KKDE",
+      "to_id": "SHDM",
+      "length": 20.53,
+      "capacity": 2,
+      "geometry": [
+        [
+          76.8519,
+          29.9695
+        ],
+        [
+          76.8403,
+          30.15385
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "NR015",
+      "from_id": "SHDM",
+      "to_id": "UMB",
+      "length": 20.53,
+      "capacity": 1,
+      "geometry": [
+        [
+          76.8403,
+          30.15385
+        ],
+        [
+          76.8287,
+          30.3382
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "NR016",
+      "from_id": "UMB",
+      "to_id": "RPJ",
+      "length": 27.91,
+      "capacity": 2,
+      "geometry": [
+        [
+          76.8287,
+          30.3382
+        ],
+        [
+          76.59365,
+          30.4862
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "NR017",
+      "from_id": "RPJ",
+      "to_id": "SRD",
+      "length": 21.53,
+      "capacity": 1,
+      "geometry": [
+        [
+          76.59365,
+          30.4862
+        ],
+        [
+          76.409392,
+          30.5970865
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "NR018",
+      "from_id": "SRD",
+      "to_id": "KNN",
+      "length": 21.51,
+      "capacity": 1,
+      "geometry": [
+        [
+          76.409392,
+          30.5970865
+        ],
+        [
+          76.225134,
+          30.707973
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "NR019",
+      "from_id": "KNN",
+      "to_id": "LDH",
+      "length": 42.57,
+      "capacity": 1,
+      "geometry": [
+        [
+          76.225134,
+          30.707973
+        ],
+        [
+          75.848,
+          30.912
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "NR020",
+      "from_id": "LDH",
+      "to_id": "PHR",
+      "length": 16.17,
+      "capacity": 2,
+      "geometry": [
+        [
+          75.848,
+          30.912
+        ],
+        [
+          75.776,
+          31.043666666666667
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "NR021",
+      "from_id": "PHR",
+      "to_id": "PGW",
+      "length": 16.17,
+      "capacity": 1,
+      "geometry": [
+        [
+          75.776,
+          31.043666666666667
+        ],
+        [
+          75.70400000000001,
+          31.17533333333333
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "NR022",
+      "from_id": "PGW",
+      "to_id": "JRC",
+      "length": 16.16,
+      "capacity": 1,
+      "geometry": [
+        [
+          75.70400000000001,
+          31.17533333333333
+        ],
+        [
+          75.632,
+          31.307
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "NR023",
+      "from_id": "JRC",
+      "to_id": "RYM",
+      "length": 27.66,
+      "capacity": 2,
+      "geometry": [
+        [
+          75.632,
+          31.307
+        ],
+        [
+          75.407843,
+          31.465951
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "NR024",
+      "from_id": "RYM",
+      "to_id": "DIW",
+      "length": 7.82,
+      "capacity": 1,
+      "geometry": [
+        [
+          75.407843,
+          31.465951
+        ],
+        [
+          75.335011,
+          31.498953
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    },
+    {
+      "id": "NR025",
+      "from_id": "DIW",
+      "to_id": "ASR",
+      "length": 46.75,
+      "capacity": 2,
+      "geometry": [
+        [
+          75.335011,
+          31.498953
+        ],
+        [
+          74.86722,
+          31.63278
+        ]
+      ],
+      "geometry_source": "anchor_interpolated"
+    }
+  ]
+}

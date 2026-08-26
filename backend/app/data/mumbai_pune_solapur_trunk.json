@@ -1,0 +1,196 @@
+{
+  "stations": [
+    {
+      "id": "CSTM",
+      "name": "Mumbai Cst",
+      "lat": 18.944481,
+      "lng": 72.836903,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "KYN",
+      "name": "Kalyan Jn",
+      "lat": 19.234716,
+      "lng": 73.12974,
+      "kind": "city",
+      "platforms": 2
+    },
+    {
+      "id": "KJT",
+      "name": "Karjat",
+      "lat": 18.911529,
+      "lng": 73.320903,
+      "kind": "hub",
+      "platforms": 4
+    },
+    {
+      "id": "LNL",
+      "name": "Lonavala",
+      "lat": 18.749306,
+      "lng": 73.40806,
+      "kind": "hub",
+      "platforms": 3
+    },
+    {
+      "id": "PUNE",
+      "name": "Pune Jn",
+      "lat": 18.5289,
+      "lng": 73.8743,
+      "kind": "city",
+      "platforms": 6
+    },
+    {
+      "id": "DD",
+      "name": "Daund Jn",
+      "lat": 18.464,
+      "lng": 74.5788,
+      "kind": "hub",
+      "platforms": 5
+    },
+    {
+      "id": "KWV",
+      "name": "Kurduvadi Jn",
+      "lat": 18.092,
+      "lng": 75.417,
+      "kind": "hub",
+      "platforms": 5
+    },
+    {
+      "id": "SUR",
+      "name": "Solapur",
+      "lat": 17.664,
+      "lng": 75.893,
+      "kind": "city",
+      "platforms": 5
+    }
+  ],
+  "edges": [
+    {
+      "id": "MPS001",
+      "from_id": "CSTM",
+      "to_id": "KYN",
+      "length": 44.59,
+      "capacity": 2,
+      "geometry": [
+        [
+          72.836903,
+          18.944481
+        ],
+        [
+          73.12974,
+          19.234716
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "MPS002",
+      "from_id": "KYN",
+      "to_id": "KJT",
+      "length": 41.17,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.12974,
+          19.234716
+        ],
+        [
+          73.320903,
+          18.911529
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "MPS003",
+      "from_id": "KJT",
+      "to_id": "LNL",
+      "length": 20.24,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.320903,
+          18.911529
+        ],
+        [
+          73.40806,
+          18.749306
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "MPS004",
+      "from_id": "LNL",
+      "to_id": "PUNE",
+      "length": 54.9,
+      "capacity": 2,
+      "geometry": [
+        [
+          73.40806,
+          18.749306
+        ],
+        [
+          73.8743,
+          18.5289
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "MPS005",
+      "from_id": "PUNE",
+      "to_id": "DD",
+      "length": 74.64,
+      "capacity": 1,
+      "geometry": [
+        [
+          73.8743,
+          18.5289
+        ],
+        [
+          74.5788,
+          18.464
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "MPS006",
+      "from_id": "DD",
+      "to_id": "KWV",
+      "length": 97.69,
+      "capacity": 1,
+      "geometry": [
+        [
+          74.5788,
+          18.464
+        ],
+        [
+          75.417,
+          18.092
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    },
+    {
+      "id": "MPS007",
+      "from_id": "KWV",
+      "to_id": "SUR",
+      "length": 69.3,
+      "capacity": 1,
+      "geometry": [
+        [
+          75.417,
+          18.092
+        ],
+        [
+          75.893,
+          17.664
+        ]
+      ],
+      "geometry_source": "wikipedia_verified"
+    }
+  ]
+}

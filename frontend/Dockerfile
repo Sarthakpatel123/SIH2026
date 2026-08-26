@@ -1,11 +1,16 @@
-<<<<<<< HEAD
 # ---- Stage 1: Build ----
 FROM node:20-slim AS builder
 
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN npm ci
+# package-lock.json is stale (missing leaflet/react-leaflet, which
+# src/components/IndiaMap.jsx and NetworkView.jsx both depend on), so
+# `npm ci` — which hard-fails on any lockfile/package.json mismatch —
+# breaks the build. `npm install` tolerates and repairs the stale lock.
+# Regenerate and commit a fresh package-lock.json when possible so this
+# can go back to `npm ci`, which is stricter and faster in CI.
+RUN npm install
 
 COPY . .
 
@@ -22,17 +27,3 @@ COPY nginx.conf /etc/nginx/conf.d/default.conf
 EXPOSE 80
 
 CMD ["nginx", "-g", "daemon off;"]
-=======
-FROM node:20-slim
-
-WORKDIR /app
-
-COPY package.json .
-RUN npm install
-
-COPY . .
-
-EXPOSE 5173
-
-CMD ["npm", "run", "dev", "--", "--host"]
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16

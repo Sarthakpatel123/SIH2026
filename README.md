@@ -36,11 +36,7 @@ live simulation.
 ```bash
 docker compose up --build
 ```
-<<<<<<< HEAD
 - Backend: http://localhost:517300 (WebSocket at `/ws/state`)
-=======
-- Backend: http://localhost:8000 (WebSocket at `/ws/state`)
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
 - Frontend: http://localhost:5173
 
 ### Option B — run locally without Docker
@@ -138,7 +134,6 @@ while the current service number is what operators see on the map and in the fle
 ## v4.1
 Completed passenger/freight workings are retained in the same physical consist. On-time performance is calculated across completed arrivals, and each turnaround gets a new working number while preserving the stable unit identifier.
 
-<<<<<<< HEAD
 ## v4.2 — multi-failure fixes
 
 - Fixed: two simultaneous incidents on the *same* track (e.g. a short flood
@@ -176,10 +171,84 @@ docker compose up --build
 
 Open the frontend at **http://localhost:5173**. The backend is exposed on **http://localhost:8000**. The frontend uses the Nginx proxy for `/api/*` and `/ws/*`, so the browser does not need to call port 8000 directly.
 
-=======
-## v4.2 freight capacity & dedicated corridors
-- Every track segment now has a tonnage ceiling (`max_load`), separate from its train-count capacity. Freight orders carry real cargo/quantity on the train; a segment already loaded near its ceiling holds the next freight consist (`waiting_reason: load_limit`) instead of silently letting it through.
-- `EI`, `JI`, and `IL` — the spur into Port Logistics and the Port Logistics↔South Freight leg — are dedicated freight-only corridors (`freight_only: true`). No seed passenger working ever used them, so this doesn't change baseline behavior.
-- During an active flood or track-failure incident, passenger and emergency trains may use freight-only corridors as a safety valve (`waiting_reason: freight_only` outside an emergency; access opens automatically while `disaster.active` is true and closes again once it clears). This applies uniformly to auto-routing, manual dispatcher routes, and turnarounds.
-- The network map tags freight-only track with a dashed purple line and an "EMERGENCY USE" label while the safety valve is open; the fleet table shows cargo/tonnage on freight workings.
->>>>>>> 6e93335da0a43e7fcee79e4ee033f024fd6e4b16
+
+
+## Maharashtra boundary filter
+
+`backend/app/data/maharashtra.geojson` contains the district-level Maharashtra
+boundary used for point-in-polygon station filtering. `tools/filter_maharashtra_stations.py`
+keeps stations whose coordinates fall inside the boundary and removes edges
+whose endpoints are filtered out.
+
+The current archive does **not** contain the previously reconstructed 1,322-station
+Maharashtra source dataset, so this patch does not fabricate or regenerate that
+dataset. Once that source JSON is supplied, run:
+
+```bash
+python tools/filter_maharashtra_stations.py input.json output.json
+```
+
+## Maharashtra state network expansion
+
+The project now includes `maharashtra_master`, a unified Maharashtra simulation
+zone built from the real datasets already present in this project:
+
+- Mumbai suburban network
+- Mumbai-Pune-Solapur corridor
+- Maharashtra section of the Konkan Railway
+- Bhusaval-Bhusaval? correction: Maharashtra section of the Delhi-Mumbai trunk (Bhusaval, Manmad, Nashik Road, Igatpuri, Kalyan, Mumbai CST)
+
+Shared stations are deduplicated by station ID, so the branches meet in one graph
+rather than appearing as disconnected copies. The expansion intentionally does
+not invent the missing 1,322-station statewide source that was discussed earlier;
+that source is not contained in this archive. When that source is supplied, the
+same boundary filter can be applied to replace/extend this integration.
+
+## Full Maharashtra geographic network
+
+The project now includes `tools/build_full_maharashtra.py`. It builds the statewide
+Maharashtra graph from georeferenced Indian railway station and track GeoJSON sources,
+using the supplied Maharashtra district polygons for exact point-in-polygon filtering.
+It preserves source rail geometry on graph edges and does not create synthetic straight
+tracks. Run `python tools/build_full_maharashtra.py` from the repository root before
+starting the backend. The generated `backend/app/data/maharashtra_full.json` is then
+available for integration as the `MH-FULL` network.
+
+
+## Local startup (recommended for the demo)
+
+### 1. Start the backend with Docker
+From the project root:
+
+```bash
+docker compose down --remove-orphans
+docker compose up --build
+```
+
+The backend will be available at http://localhost:8000. Leave this terminal running.
+
+### 2. Install and run the frontend manually
+Open a **second terminal** and run:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Then open http://localhost:5173.
+
+The Vite development server is already configured to proxy `/api` and `/ws` to the Docker backend on port 8000, so you do **not** need to change API URLs.
+
+### If `npm` is not recognized
+Install the current Node.js LTS release, then close and reopen Command Prompt/PowerShell and verify:
+
+```bash
+node -v
+npm -v
+```
+
+Then repeat `npm install` and `npm run dev`.
+
+### Important
+Do not run the frontend Docker service for this setup. The frontend is intentionally run with Vite on port 5173 so you can edit the React UI directly.
