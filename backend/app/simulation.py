@@ -82,6 +82,7 @@ class SimulationEngine:
         self.stations: List[Station] = list(spec.stations)
         self.edges_factory = spec.edges_factory
         self.edges: List[Edge] = spec.edges_factory()
+        self._rebuild_edge_indexes()
         self.train_seed: List[Dict] = spec.train_seed
         self.trains: List[Train] = build_seed_trains(spec.train_seed, self.edges, spec.start_clock_min)
         self.junction_station_ids: Set[str] = compute_junction_ids(self.edges)
@@ -103,6 +104,23 @@ class SimulationEngine:
         self.routing_stats = {"route_requests": len(self.trains), "safe_routes": len(self.trains), "failed_routes": 0, "routes_calculated": len(self.trains), "successful_reroutes": 0, "failed_reroutes": 0, "manual_routes": 0}
         self._log(f"[{self.server_name}] Simulation initialized. {len(self.stations)} stations, {len(self.edges)} track segments, {len(self.trains)} scheduled services.", "info")
 
+    def _rebuild_edge_indexes(self):
+        """Build constant-time lookups for the national graph.
+
+        `find_edge()` is intentionally a simple list scan for compatibility
+        with the older network modules, but doing that scan from every train
+        on every tick is prohibitively expensive once India has 100k+ track
+        features. The simulation owns its edge list, so it can safely keep
+        these indexes alongside it.
+        """
+        self._edge_by_id = {e.id: e for e in self.edges}
+        self._edge_by_pair = {}
+        for e in self.edges:
+            self._edge_by_pair.setdefault(frozenset((e.from_id, e.to_id)), e)
+
+    def _find_edge(self, s1: str, s2: str):
+        return self._edge_by_pair.get(frozenset((s1, s2)))
+
     # ---------------- logging ----------------
     def _log(self, text: str, level: str = "info"):
         self.events.append({"t": self.sim_time, "text": text, "level": level})
@@ -111,6 +129,7 @@ class SimulationEngine:
     # ---------------- lifecycle ----------------
     def reset(self):
         self.edges = self.edges_factory()
+        self._rebuild_edge_indexes()
         self.trains = build_seed_trains(self.train_seed, self.edges, self.start_clock_min)
         self.junction_station_ids = compute_junction_ids(self.edges)
         self.tick_count = 0
@@ -143,6 +162,7 @@ class SimulationEngine:
         clone.train_seed = self.train_seed
         clone.junction_station_ids = set(self.junction_station_ids)
         clone.edges = copy.deepcopy(self.edges)
+        clone._rebuild_edge_indexes()
         clone.trains = copy.deepcopy(self.trains)
         clone.tick_count = self.tick_count
         clone.sim_time = self.sim_time
@@ -205,7 +225,7 @@ class SimulationEngine:
         gets its own entry in self.disasters -- so this no longer refuses
         just because another, different section is already down."""
         endpoints = self._edge_endpoints(edge_id)
-        edge = find_edge(self.edges, *endpoints)
+        edge = self._find_edge(*endpoints)
         if edge is None:
             return {"ok": False, "error": f"Track {edge_id} not found"}
         incident_type = incident_type if incident_type in {"flood", "track_failure"} else "flood"
@@ -258,7 +278,7 @@ class SimulationEngine:
 
     def control_track(self, edge_id: str, action: str, duration_min: float = 42) -> Dict:
         """Dispatcher infrastructure authority for the synthetic network."""
-        edge = next((e for e in self.edges if e.id == edge_id), None)
+        edge = self._edge_by_id.get(edge_id)
         if edge is None:
             return {"ok": False, "error": f"Track {edge_id} not found"}
         action = action.lower().strip()
@@ -500,7 +520,7 @@ class SimulationEngine:
         if not path:
             raise ValueError(f"No safe route from {origin} to {destination}")
 
-        route_edges = [find_edge(self.edges, a, b) for a, b in zip(path, path[1:])]
+        route_edges = [self._find_edge(a, b) for a, b in zip(path, path[1:])]
         per_slot_ratings = [e.max_load / max(1, e.capacity) for e in route_edges if e and e.max_load > 0]
         ceiling = min(per_slot_ratings) if per_slot_ratings else None
 
@@ -541,7 +561,7 @@ class SimulationEngine:
                         avoid_edge_ids=used_edge_ids, avoid_blocked=True,
                     )
                     if alt and len(alt) > 1:
-                        alt_edges = [find_edge(self.edges, a, b) for a, b in zip(alt, alt[1:])]
+                        alt_edges = [self._find_edge(a, b) for a, b in zip(alt, alt[1:])]
                         alt_ratings = [e.max_load / max(1, e.capacity) for e in alt_edges if e and e.max_load > 0]
                         current_path = alt
                         current_ceiling = min(alt_ratings) if alt_ratings else ceiling
@@ -725,7 +745,7 @@ class SimulationEngine:
         """
         cargo_options = self.recommended_cargo or ["Steel", "Electronics", "Machinery", "Grain"]
         tr.cargo = random.choice(cargo_options)
-        route_edges = [find_edge(self.edges, a, b) for a, b in zip(tr.route, tr.route[1:])]
+        route_edges = [self._find_edge(a, b) for a, b in zip(tr.route, tr.route[1:])]
         per_slot_ratings = [e.max_load / max(1, e.capacity) for e in route_edges if e and e.max_load > 0]
         ceiling = min(per_slot_ratings) if per_slot_ratings else 200.0
         floor = min(60.0, ceiling * 0.3)
@@ -879,7 +899,7 @@ class SimulationEngine:
         new_route, score, diag = result
         current_edges = []
         for a, b in zip(tr.route[tr.route_idx:], tr.route[tr.route_idx + 1:]):
-            e = find_edge(self.edges, a, b)
+            e = self._find_edge(a, b)
             if e:
                 current_edges.append(EdgeState(
                     src=a, dst=b, distance=e.length,
@@ -964,7 +984,7 @@ class SimulationEngine:
 
             blocked_ahead = None
             for a, b in zip(remaining, remaining[1:]):
-                edge = find_edge(self.edges, a, b)
+                edge = self._find_edge(a, b)
                 if edge and edge.blocked:
                     blocked_ahead = edge
                     break
@@ -1032,7 +1052,7 @@ class SimulationEngine:
         frm, to = tr.current_leg()
         if not frm or not to:
             return None
-        edge = find_edge(self.edges, frm, to)
+        edge = self._find_edge(frm, to)
         if edge is not None and edge.blocked:
             return edge
         return None
@@ -1043,7 +1063,7 @@ class SimulationEngine:
             return None
         remaining = tr.route[tr.route_idx:]
         for a, b in zip(remaining, remaining[1:]):
-            edge = find_edge(self.edges, a, b)
+            edge = self._find_edge(a, b)
             if edge is not None and edge.blocked:
                 return edge
         return None
@@ -1258,7 +1278,7 @@ class SimulationEngine:
                 tr.status = "arrived"
                 continue
 
-            edge = find_edge(self.edges, frm, to)
+            edge = self._find_edge(frm, to)
             if edge is None:
                 # The route data references a track that doesn't exist --
                 # normally a data bug (e.g. a hand-written seed/freight route
@@ -1392,7 +1412,7 @@ class SimulationEngine:
         # build that shape, not a flat list of tuples.
         resources: Dict[str, Dict] = {}
         for edge_id, waiters in pending_edges.items():
-            edge = next((e for e in self.edges if e.id == edge_id), None)
+            edge = self._edge_by_id.get(edge_id)
             if edge is None or edge.blocked:
                 continue
             remaining = edge.capacity - len(edge.occupied_by)
@@ -1465,7 +1485,7 @@ class SimulationEngine:
 
         for d in due:
             edge_id = d["edge_id"]
-            edge = find_edge(self.edges, *self._edge_endpoints(edge_id))
+            edge = self._find_edge(*self._edge_endpoints(edge_id))
             label = self._edge_label(edge_id)
             still_covered = edge_id in still_blocked_edge_ids
 
@@ -1534,13 +1554,22 @@ class SimulationEngine:
         return f"{self._station_name(frm)} ↔ {self._station_name(to)}"
 
     def _affected_train_ids(self):
-        blocked = [e for e in self.edges if e.blocked]
+        # Active incidents are the authoritative source of blocked sections.
+        # Avoid scanning the entire 100k-edge national graph for every train
+        # on every websocket tick.
+        blocked_pairs = set()
+        for incident in self.disasters:
+            edge = self._edge_by_id.get(incident.get("edge_id"))
+            if edge is not None:
+                blocked_pairs.add(frozenset((edge.from_id, edge.to_id)))
+        if not blocked_pairs:
+            return []
         ids = []
         for tr in self.trains:
             if tr.status in {"available", "arrived"}:
                 continue
             frm, to = tr.current_leg()
-            if any(e.connects(frm, to) for e in blocked) if frm and to else False:
+            if frm and to and frozenset((frm, to)) in blocked_pairs:
                 ids.append(tr.id)
         return ids
 
@@ -1549,10 +1578,20 @@ class SimulationEngine:
         from the freight trains physically occupying it right now. Recomputed
         each time state is sent rather than tracked incrementally, so it can
         never drift out of sync with train position/state."""
+        # Build the tiny live freight lookup once. The previous implementation
+        # scanned the entire train list for every edge, making a national graph
+        # with tens of thousands of edges unnecessarily expensive on every
+        # websocket tick. Occupancy is already tracked on each edge, so sum
+        # only the trains that can actually contribute to that edge.
+        freight_by_id = {
+            tr.id: tr.quantity
+            for tr in self.trains
+            if tr.type == "freight" and tr.quantity > 0
+        }
         for e in self.edges:
             e.freight_load = round(sum(
-                tr.quantity for tr in self.trains
-                if tr.type == "freight" and tr.id in e.occupied_by
+                freight_by_id.get(train_id, 0.0)
+                for train_id in e.occupied_by
             ), 1)
 
     # ---------------- serialization ----------------

@@ -1,4 +1,4 @@
-import { Play, Pause, RotateCcw, Zap, ShieldCheck, LayoutDashboard, Route, PackageSearch, Server, Sun, Moon, Map as MapIcon } from "lucide-react";
+import { Play, Pause, RotateCcw, Zap, ShieldCheck, LayoutDashboard, Route, PackageSearch, Sun, Moon, Map as MapIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useSimSocket } from "./hooks/useSimSocket";
 import { useWorldSocket } from "./hooks/useWorldSocket";
@@ -14,6 +14,7 @@ import RoutingPanel from "./components/RoutingPanel";
 import WhatIfPanel from "./components/WhatIfPanel";
 import FreightOrderForm from "./components/FreightOrderForm";
 import ServerSelectorModal from "./components/ServerSelectorModal";
+import MapErrorBoundary from "./components/MapErrorBoundary";
 
 const TABS = [
   { id: "overview", label: "OVERVIEW", icon: LayoutDashboard },
@@ -22,30 +23,44 @@ const TABS = [
 ];
 
 export default function App() {
-  const { state, connected } = useSimSocket();
+  const [view, setView] = useState("map");
+  const { state, connected } = useSimSocket(view === "zone");
   const { world, connected: worldConnected } = useWorldSocket();
   const [selectedTrainId, setSelectedTrainId] = useState("");
   const [selectedEdgeId, setSelectedEdgeId] = useState("");
   const [tab, setTab] = useState("overview");
-  const [isServerModalOpen, setIsServerModalOpen] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem("rail-twin-theme") || "dark");
-  // "map": the unified India-wide entry screen (default). "zone": the existing
-  // single-zone control dashboard, entered by clicking/searching a zone on the map.
-  const [view, setView] = useState("map");
+  // The app intentionally has one unified national network. Regional zones are
+  // disabled until the national model is complete and deliberately partitioned.
+  const [mapFocus, setMapFocus] = useState(null);
+  const [serverModalOpen, setServerModalOpen] = useState(false);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("rail-twin-theme", theme);
   }, [theme]);
 
-  const drillIntoZone = async (zoneId) => {
+  const handleMapServerSwitched = (serverId) => {
+    // Demo servers are synthetic control environments, so take the operator
+    // straight into the control dashboard after selecting one from the map.
+    // The real India network stays on the geographic landing map.
+    if (serverId !== "india_full") {
+      setSelectedTrainId("");
+      setSelectedEdgeId("");
+      setMapFocus(null);
+      setView("zone");
+    }
+  };
+
+  const drillIntoZone = async (_ignoredZoneId, focus = null) => {
     try {
-      await api.selectServer(zoneId);
+      await api.selectServer("india_full");
     } catch (e) {
-      console.error("Failed to switch zone", e);
+      console.error("Failed to open main network", e);
     }
     setSelectedTrainId("");
     setSelectedEdgeId("");
+    setMapFocus(focus);
     setView("zone");
   };
 
@@ -62,7 +77,7 @@ export default function App() {
           </div>
           <div className="sidebar-status">
             <span><i className={`lamp ${worldConnected ? "green" : "red"}`}></i> NATIONAL FEED {worldConnected ? "NOMINAL" : "OFFLINE"}</span>
-            <span><i className="lamp green"></i> {world?.zones?.length || 0} ZONES MAPPED</span>
+            <span><i className="lamp green"></i> MAIN NETWORK ONLINE</span>
           </div>
           <div className="sidebar-status" style={{ marginTop: "auto" }}>
             <button
@@ -75,24 +90,31 @@ export default function App() {
           </div>
         </aside>
         <main className="shell india-shell">
-          <IndiaMap
-            zones={world?.zones || []}
-            connected={worldConnected}
-            onDrillIntoZone={drillIntoZone}
-            onOpenArcade={() => setIsServerModalOpen(true)}
+          <MapErrorBoundary>
+            <IndiaMap
+              zones={world?.zones || []}
+              connected={worldConnected}
+              onDrillIntoZone={drillIntoZone}
+              onOpenServerSelector={() => setServerModalOpen(true)}
+            />
+          </MapErrorBoundary>
+          <ServerSelectorModal
+            isOpen={serverModalOpen}
+            onClose={() => setServerModalOpen(false)}
+            currentServerId={world?.active_server_id || "india_full"}
+            onServerSwitched={handleMapServerSwitched}
           />
         </main>
-        <ServerSelectorModal
-          isOpen={isServerModalOpen}
-          onClose={() => setIsServerModalOpen(false)}
-          currentServerId={state?.server_id}
-          onServerSwitched={() => setView("zone")}
-        />
       </div>
     );
   }
 
-  if (!state) {
+  // `state` becomes truthy the moment ANY message arrives, but `trains`/
+  // `edges` only exist once the state_static snapshot has landed (state_delta
+  // ticks never carry them). Checking for those keys -- not just `state`
+  // being non-null -- is what keeps a mistimed delta from reaching the
+  // `.find()` calls below with a still-incomplete state object.
+  if (!state || !state.trains || !state.edges) {
     return (
       <div className="boot">
         <div className="boot-mark">RT</div>
@@ -138,7 +160,7 @@ export default function App() {
 
         <div className="sidebar-status">
           <span><i className={`lamp ${connected ? "green" : "red"}`}></i> CONTROL LINK {connected ? "NOMINAL" : "OFFLINE"}</span>
-          <span><i className="lamp green"></i> REALM: {state.server_name?.toUpperCase() || "SECTOR ALPHA"}</span>
+          <span><i className="lamp green"></i> NETWORK: {state.server_name?.toUpperCase() || "INDIA RAIL NETWORK"}</span>
           <span><i className="lamp green"></i> SIGNALS ONLINE</span>
           <span><i className="lamp green"></i> BLOCK DETECTION</span>
           <span><i className={`lamp ${state.routing.blocked_tracks ? "red" : "green"}`}></i>
@@ -155,28 +177,17 @@ export default function App() {
           <button className="control back-to-map" onClick={() => setView("map")} title="Back to India map">
             <MapIcon size={14} /> INDIA MAP
           </button>
-          <div
-            className="server-selector-pill"
-            onClick={() => setIsServerModalOpen(true)}
-            title="Click to switch operational sector"
-          >
+          <button className="server-selector-pill" title="Open server browser" onClick={() => setServerModalOpen(true)}>
             <div className="server-pill-icon">{state.server_icon || "🌐"}</div>
             <div className="server-pill-details">
-              <div className="server-pill-tag">SECTOR {state.server_code || "SEC-01"} · {state.server_region || "ONLINE"}</div>
-              <strong className="server-pill-title">{state.server_name || "Sector Alpha Nexus"}</strong>
+              <div className="server-pill-tag">{state.server_id === "india_full" ? "MAIN NETWORK · INDIA" : "DEMO SERVER · PRESENTATION"}</div>
+              <strong className="server-pill-title">{state.server_name || "India Rail Network"}</strong>
             </div>
             <div className="server-pill-ping">
               <span className="ping-dot"></span>
-              <span>{state.server_ping || 14}ms</span>
+              <span>{state.server_ping || 30}ms</span>
             </div>
-            <button
-              className="server-pill-switch-btn"
-              onClick={(e) => { e.stopPropagation(); setIsServerModalOpen(true); }}
-            >
-              <Server size={12} />
-              <span>SWITCH</span>
-            </button>
-          </div>
+          </button>
 
           <div className="header-tools">
             <button
@@ -267,21 +278,24 @@ export default function App() {
           <>
             <MetricsBar clock={state.clock} totalDelay={state.total_delay} counts={state.counts} onTimePct={state.on_time_pct} routing={state.routing} />
             <section className="control-grid">
-              <NetworkView
-                key={state.server_id}
-                stations={state.stations}
-                edges={state.edges}
-                trains={state.trains}
-                platformOccupancy={state.platform_occupancy}
-                junctionSignal={state.junction_signal}
-                disaster={state.disaster}
-                selectedTrainId={selectedTrainId}
-                onSelectTrain={setSelectedTrainId}
-                selectedEdgeId={selectedEdgeId}
-                onSelectEdge={setSelectedEdgeId}
-                serverCode={state.server_code}
-                serverName={state.server_name}
-              />
+              <MapErrorBoundary>
+                <NetworkView
+                  key={state.server_id}
+                  stations={state.stations}
+                  edges={state.edges}
+                  trains={state.trains}
+                  platformOccupancy={state.platform_occupancy}
+                  junctionSignal={state.junction_signal}
+                  disaster={state.disaster}
+                  selectedTrainId={selectedTrainId}
+                  onSelectTrain={setSelectedTrainId}
+                  selectedEdgeId={selectedEdgeId}
+                  onSelectEdge={setSelectedEdgeId}
+                  serverCode={state.server_code}
+                  serverName={state.server_name}
+                  mapFocus={mapFocus}
+                />
+              </MapErrorBoundary>
               <div className="side-stack">
                 <PunctualityGauge value={state.on_time_pct} sampleSize={state.completed_arrivals ?? state.trains.filter((t) => t.actual_arrival > 0).length} />
                 <RoutingPanel routing={state.routing} optimizationOn={state.optimization_on} />
@@ -316,21 +330,23 @@ export default function App() {
         )}
 
         <footer>
-          <span>RAIL-TWIN CONTROL SYSTEM v4.0 · {state.server_name?.toUpperCase() || "SECTOR ALPHA"}</span>
+          <span>RAIL-TWIN CONTROL SYSTEM v4.0 · MAIN NETWORK</span>
           <span>SIMULATION STATE · {state.tick_count ?? "LIVE"}</span>
           <span>NOT FOR REAL-WORLD TRAIN MOVEMENT</span>
         </footer>
-      </main>
 
-      <ServerSelectorModal
-        isOpen={isServerModalOpen}
-        onClose={() => setIsServerModalOpen(false)}
-        currentServerId={state.server_id}
-        onServerSwitched={() => {
-          setSelectedTrainId("");
-          setSelectedEdgeId("");
-        }}
-      />
+        <ServerSelectorModal
+          isOpen={serverModalOpen}
+          onClose={() => setServerModalOpen(false)}
+          currentServerId={state.server_id}
+          onServerSwitched={(serverId) => {
+            setSelectedTrainId("");
+            setSelectedEdgeId("");
+            setMapFocus(null);
+            setView("zone");
+          }}
+        />
+      </main>
     </div>
   );
 }

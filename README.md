@@ -252,3 +252,10 @@ Then repeat `npm install` and `npm run dev`.
 
 ### Important
 Do not run the frontend Docker service for this setup. The frontend is intentionally run with Vite on port 5173 so you can edit the React UI directly.
+
+
+## V25 stability notes
+- National topology QA is warning-only for disconnected components; invalid edges and zero-junction graphs still fail.
+- National demo train seeds are restricted to the largest connected component so seeded services have valid routes.
+- Overview maps suppress ordinary station markers at low zoom and never fan trains away from their projected rail position.
+- The zone control grid is forced to a single map-first column, with analytics below the map.

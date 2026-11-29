@@ -1,18 +1,40 @@
-"""Full Maharashtra network loaded from the geographic build artifact."""
+"""Full Maharashtra network loaded from the geographic build artifact.
+
+Must import cleanly even without the build artifact present -- see the
+matching note in network_india_full.py. A missing/broken JSON degrades to
+an empty zone instead of crashing every other zone in the backend.
+"""
 import json
+import logging
 from pathlib import Path
 from .models import Station, Edge
+
+logger = logging.getLogger(__name__)
 
 DATA = Path(__file__).resolve().parent / "data" / "maharashtra_full.json"
 
 
 def _load():
     if not DATA.exists():
-        raise RuntimeError("maharashtra_full.json is missing. Run tools/build_full_maharashtra.py first.")
-    raw=json.load(open(DATA,encoding="utf-8"))
-    stations=[Station(**s) for s in raw["stations"]]
-    edges=[Edge(**e) for e in raw["edges"]]
-    return stations, edges
+        logger.warning(
+            "maharashtra_full.json is missing -- the maharashtra_full server "
+            "will start with zero stations/edges. Run "
+            "tools/build_full_maharashtra.py to generate it, then restart "
+            "the backend."
+        )
+        return [], []
+    try:
+        raw=json.load(open(DATA,encoding="utf-8"))
+        stations=[Station(**s) for s in raw["stations"]]
+        edges=[Edge(**e) for e in raw["edges"]]
+        return stations, edges
+    except Exception:
+        logger.exception(
+            "Failed to load/parse maharashtra_full.json -- the "
+            "maharashtra_full server will start with zero stations/edges. "
+            "Re-run tools/build_full_maharashtra.py to regenerate it."
+        )
+        return [], []
 
 MAHARASHTRA_FULL_STATIONS, MAHARASHTRA_FULL_EDGES = _load()
 
