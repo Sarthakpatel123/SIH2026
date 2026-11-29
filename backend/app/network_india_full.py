@@ -119,6 +119,14 @@ _SERVICES = [
     ("FR-CEMENT-1", "freight", "SNA", "BZA", 0.7, 58),
 ]
 
+# What each seeded freight working carries. Tonnage is on the simulator's
+# own scale (sections are rated ~210 t per track), not real rake weights.
+_CARGO = {
+    "FR-COAL-1": ("Coal", 170.0), "FR-COAL-2": ("Coal", 165.0), "FR-ORE-1": ("Iron ore", 160.0),
+    "FR-CONT-1": ("Containers", 120.0), "FR-STEEL-1": ("Steel", 150.0), "FR-GRAIN-1": ("Grain", 140.0),
+    "FR-CEMENT-1": ("Cement", 155.0),
+}
+
 
 def _build_seed():
     seed, missing = [], []
@@ -129,8 +137,11 @@ def _build_seed():
             missing.append(f"{a}-{b}")
             continue
         prefix = "IN-P" if kind == "passenger" else "IN-F"
-        seed.append({"id": f"{prefix}{i:02d}", "service_id": service, "type": kind, "route": route,
-                     "speed": speed, "dep_tick": dep})
+        spec = {"id": f"{prefix}{i:02d}", "service_id": service, "type": kind, "route": route,
+                "speed": speed, "dep_tick": dep}
+        if service in _CARGO:
+            spec["cargo"], spec["quantity"] = _CARGO[service]
+        seed.append(spec)
     if missing:
         logger.info("India seed services skipped (station code not in graph or no route): %s", ", ".join(missing))
     return seed
