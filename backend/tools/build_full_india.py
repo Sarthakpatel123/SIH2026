@@ -555,6 +555,12 @@ def join_pieces_pass(g: TrackGraph, report, qa):
     report['piece_joins'] = joins
 
 
+def clean_name(name):
+    """'Nagpur Junction railway station' -> 'Nagpur Junction'."""
+    cleaned = re.sub(r'\s*\b(railway station|rly\.? stn\.?|train station)\s*$', '', name, flags=re.I).strip()
+    return cleaned or name
+
+
 def norm_name(name):
     n = name.lower()
     n = re.sub(r'\b(junction|jn|jct|halt|railway station|station|rs)\b', ' ', n)
@@ -606,7 +612,8 @@ def select_stations(raw, report):
             continue
         foreign = bool(FOREIGN_OPERATOR.search(f"{t.get('operator', '')} {t.get('network', '')} {name}")
                        or (FOREIGN_SCRIPT.search(name) and not re.search('[A-Za-z]', name)))
-        rows.append({'osm_id': osm_id, 'name': name, 'ref': (t.get('ref') or '').strip(),
+        rows.append({'osm_id': osm_id, 'name': clean_name(name), 'name_hi': (t.get('name:hi') or '').strip(),
+                     'ref': (t.get('ref') or '').strip(),
                      'zone': (t.get('operator') or '').strip(), 'lon': float(g['coordinates'][0]),
                      'lat': float(g['coordinates'][1]), 'is_station': t.get('railway') == 'station',
                      'foreign': foreign})
@@ -936,7 +943,7 @@ def main():
         out_stations.append({'id': sid, 'name': s['name'], 'x': 0.0, 'y': 0.0,
                              'lat': round(float(xy[pp, 1]), 6), 'lng': round(float(xy[pp, 0]), 6),
                              'kind': kind, 'platforms': platforms_for(s['name']),
-                             'ref': s['ref'], 'zone': s['zone']})
+                             'ref': s['ref'], 'zone': s['zone'], 'name_hi': s['name_hi']})
     counts = [len(c) for *_, c, _ in raw_edges]
     lines = shapely.linestrings(np.concatenate([c for *_, c, _ in raw_edges]),
                                 indices=np.repeat(np.arange(len(counts)), counts))
