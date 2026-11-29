@@ -1,21 +1,15 @@
 # ---- Stage 1: Build ----
-FROM node:20-slim AS builder
+FROM node:22-slim AS builder
 
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-# package-lock.json is stale (missing leaflet/react-leaflet, which
-# src/components/IndiaMap.jsx and NetworkView.jsx both depend on), so
-# `npm ci` — which hard-fails on any lockfile/package.json mismatch —
-# breaks the build. `npm install` tolerates and repairs the stale lock.
-# Regenerate and commit a fresh package-lock.json when possible so this
-# can go back to `npm ci`, which is stricter and faster in CI.
-RUN npm install
+RUN npm ci
 
 COPY . .
 
-# The browser talks to Nginx using relative /api and /ws paths.
-# Nginx then proxies those requests to the backend container.
+# The browser talks to nginx using relative /api and /ws paths;
+# nginx proxies those to the backend container.
 RUN npm run build
 
 # ---- Stage 2: Serve ----

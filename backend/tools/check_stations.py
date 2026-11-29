@@ -4,7 +4,7 @@ built graph -- settles whether a station that looks disconnected on the
 map genuinely has no/few edges, or has edges the frontend isn't drawing.
 
 Usage:
-    docker compose exec backend python /app/check_stations.py /app/app/data/maharashtra_full.json \
+    docker compose exec backend python tools/check_stations.py app/data/india_full.json \
         Pusla "Warud Orange City" Narkher Mowad Tinkheda Kalambha Katol Hiwarkheda
 """
 import sys, json

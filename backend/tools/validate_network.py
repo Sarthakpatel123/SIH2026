@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Strict QA for the generated Maharashtra station graph."""
+"""Topology QA for a generated station graph (india_full.json / maharashtra_full.json).
+
+Usage: python backend/tools/validate_network.py backend/app/data/india_full.json [max_components] [min_largest_fraction] [national]
+"""
 from __future__ import annotations
 import json, math, sys
 from collections import defaultdict, deque
