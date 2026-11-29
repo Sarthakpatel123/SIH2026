@@ -1,7 +1,7 @@
 // MapLibre base style. The rail network itself is added as GeoJSON layers by
 // RailMap; this only provides the ground, the label glyphs and -- when the
 // operator has placed a PMTiles extract in data/basemap/ (see
-// BASEMAP_SELFHOST.md) -- a self-hosted Protomaps basemap underneath.
+// docs/BASEMAP_SELFHOST.md) -- a self-hosted Protomaps basemap underneath.
 import maplibregl from "maplibre-gl";
 import { Protocol } from "pmtiles";
 import { layers as basemapLayers, namedFlavor } from "@protomaps/basemaps";
