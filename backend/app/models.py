@@ -22,6 +22,7 @@ class Station:
     platforms: int = 2  # concurrent trains this station can hold/dwell at once
     ref: str = ""       # Indian Railways station code (e.g. NDLS), when known
     zone: str = ""      # operating zone (e.g. NR, CR), when known
+    name_hi: str = ""   # Hindi name (OSM name:hi), when known
 
     def to_dict(self):
         return asdict(self)
