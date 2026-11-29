@@ -7,7 +7,7 @@ BC and CH are separate physical track sections. Alternate corridors allow
 the routing engine to choose a longer safe path when a section is blocked.
 """
 
-from collections import deque
+from heapq import heappop, heappush
 from typing import Dict, List, Optional
 from .models import Station, Edge
 
@@ -123,23 +123,48 @@ def find_alt_path(
     auto-routed onto freight-only infrastructure (freight and emergency
     trains pass False and may use them).
     """
-    adj = build_adjacency(edges, avoid_edge_ids={avoid_edge_id}, avoid_blocked=avoid_blocked,
-                           avoid_freight_only=avoid_freight_only)
+    return _shortest_path(edges, start, end, {avoid_edge_id}, avoid_blocked, avoid_freight_only,
+                          (avoid_node_ids or set()) - {start, end})
+
+
+def _shortest_path(edges, start, end, avoid_edge_ids, avoid_blocked, avoid_freight_only, avoid_node_ids=frozenset()):
+    """Shortest-distance path (Dijkstra on edge length, predecessor map).
+
+    Hop-count BFS that copied the whole path at every step was fine for the
+    12-station demo networks but picked odd routes and became slow on the
+    national graph (10k+ sections, routes hundreds of stations long).
+    """
     if start == end:
         return [start]
-    avoid_node_ids = (avoid_node_ids or set()) - {start, end}
-    visited = {start}
-    queue = deque([[start]])
-    while queue:
-        path = queue.popleft()
-        for nxt in adj.get(path[-1], []):
-            if nxt in visited or nxt in avoid_node_ids:
+    adj: Dict[str, List[tuple]] = {}
+    for e in edges:
+        if e.id in avoid_edge_ids or (avoid_blocked and e.blocked):
+            continue
+        if avoid_freight_only and getattr(e, "freight_only", False):
+            continue
+        w = max(float(e.length or 0.0), 1e-6)
+        adj.setdefault(e.from_id, []).append((e.to_id, w))
+        adj.setdefault(e.to_id, []).append((e.from_id, w))
+    dist = {start: 0.0}
+    prev: Dict[str, str] = {}
+    heap = [(0.0, start)]
+    while heap:
+        d, u = heappop(heap)
+        if u == end:
+            path = [end]
+            while path[-1] != start:
+                path.append(prev[path[-1]])
+            return path[::-1]
+        if d > dist[u]:
+            continue
+        for v, w in adj.get(u, ()):
+            if v in avoid_node_ids:
                 continue
-            new_path = path + [nxt]
-            if nxt == end:
-                return new_path
-            visited.add(nxt)
-            queue.append(new_path)
+            nd = d + w
+            if nd < dist.get(v, float("inf")):
+                dist[v] = nd
+                prev[v] = u
+                heappush(heap, (nd, v))
     return None
 
 def find_path_avoiding_edges(
@@ -156,23 +181,7 @@ def find_path_avoiding_edges(
     workings and later chunks should use a different corridor than earlier
     ones rather than just queuing behind them on the same track.
     """
-    adj = build_adjacency(edges, avoid_edge_ids=avoid_edge_ids, avoid_blocked=avoid_blocked,
-                           avoid_freight_only=avoid_freight_only)
-    if start == end:
-        return [start]
-    visited = {start}
-    queue = deque([[start]])
-    while queue:
-        path = queue.popleft()
-        for nxt in adj.get(path[-1], []):
-            if nxt in visited:
-                continue
-            new_path = path + [nxt]
-            if nxt == end:
-                return new_path
-            visited.add(nxt)
-            queue.append(new_path)
-    return None
+    return _shortest_path(edges, start, end, set(avoid_edge_ids or ()), avoid_blocked, avoid_freight_only)
 
 def fmt_clock(minutes: float) -> str:
     m = int(minutes)
