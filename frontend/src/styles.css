@@ -20,6 +20,7 @@
   --clear: #1e7b4e;
   --plate: #f7c600;
   --plate-ink: #000000;
+  --repaired: #7a3fc7;
   --focus: #1d4f91;
   --tip-bg: #15191b;
   --tip-ink: #f8faf9;
@@ -42,6 +43,7 @@
   --caution: #f0a92c;
   --caution-bg: #2f2612;
   --clear: #4cc38a;
+  --repaired: #b48cff;
   --focus: #7eaaf2;
   --tip-bg: #e6ecee;
   --tip-ink: #12191c;
@@ -295,17 +297,6 @@ ol, ul {
   font-size: 13px;
 }
 
-.icon-btn {
-  display: inline-grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border: 1px solid var(--rule);
-  border-radius: 4px;
-  background: transparent;
-  cursor: pointer;
-}
-
 .segmented {
   display: inline-flex;
   border: 1px solid var(--rule);
@@ -329,6 +320,33 @@ ol, ul {
 .segmented button[aria-pressed="true"] {
   background: var(--ink);
   color: var(--panel);
+}
+
+.theme-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 11px;
+}
+
+/* Keep the top bar on one row on laptop widths. */
+@media (max-width: 1279px) {
+  .topbar {
+    column-gap: 18px;
+  }
+
+  .sim-controls {
+    column-gap: 10px;
+  }
+
+  .clock-label,
+  .theme-switch span {
+    display: none;
+  }
+
+  .theme-switch button {
+    padding: 0 10px;
+  }
 }
 
 .switch {
@@ -630,7 +648,7 @@ ol, ul {
 
 .legend-check input {
   margin-top: 3px;
-  accent-color: #7a3fc7;
+  accent-color: var(--repaired);
 }
 
 .map-status {
@@ -733,7 +751,8 @@ ol, ul {
   border-top-color: var(--rule) !important;
 }
 
-[data-theme="dark"] .maplibregl-ctrl-group .maplibregl-ctrl-icon {
+[data-theme="dark"] .maplibregl-ctrl-group .maplibregl-ctrl-icon,
+[data-theme="dark"] .maplibregl-ctrl-attrib-button {
   filter: invert(0.9);
 }
 
@@ -1323,7 +1342,8 @@ h3 {
 
   .clock-label,
   .switch span:last-child,
-  .link-state {
+  .link-state,
+  .theme-switch span {
     display: none;
   }
 

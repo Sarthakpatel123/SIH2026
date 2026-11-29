@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import { useLiveState } from "./hooks/useLiveState";
 import { useTopology } from "./hooks/useTopology";
+import { useTheme } from "./hooks/useTheme";
 import { fmtNum } from "./lib/network";
 import TopBar from "./components/TopBar";
 import RailMap from "./components/RailMap";
@@ -15,7 +16,7 @@ export default function App() {
   const topology = useTopology(meta?.server_id, meta?.topology_version);
   const topo = topology.data && topology.data.serverId === meta?.server_id ? topology.data : null;
 
-  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || "light");
+  const { theme, choose: chooseTheme } = useTheme();
   const [selection, setSelection] = useState(null);
   const [focus, setFocus] = useState(null);
   const [tab, setTab] = useState("overview");
@@ -23,11 +24,6 @@ export default function App() {
   const [servers, setServers] = useState([]);
   const [toast, setToast] = useState(null);
   const [draft, setDraft] = useState({ origin: "", destination: "" });
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    try { localStorage.setItem("rail-twin-theme", theme); } catch { /* private mode */ }
-  }, [theme]);
 
   useEffect(() => {
     if (!connected) return;
@@ -94,7 +90,7 @@ export default function App() {
         onSelectServer={(id) => act(() => api.selectServer(id))}
         act={act}
         theme={theme}
-        onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+        onChooseTheme={chooseTheme}
       />
       <div className="workspace">
         <main className="map-pane">
