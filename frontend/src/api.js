@@ -1,48 +1,33 @@
-// In Docker, the browser reaches the frontend through Nginx.
-// Keep API calls relative so Nginx can proxy /api/* to the backend container.
-const API_BASE = "";
+// Relative paths: Vite (dev) and nginx (Docker) proxy /api and /ws to the backend.
 
-async function post(path, body) {
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body || {}),
+async function request(method, path, body) {
+  const res = await fetch(path, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `${path} failed: ${res.status}`);
+  if (!res.ok) {
+    const detail = Array.isArray(data.detail) ? data.detail.map((d) => d.msg).join("; ") : data.detail;
+    throw new Error(data.error || detail || `${path} failed (${res.status})`);
+  }
+  if (data && data.ok === false) throw new Error(data.error || "The backend rejected the request.");
   return data;
 }
 
-async function get(path) {
-  const res = await fetch(`${API_BASE}${path}`);
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `${path} failed: ${res.status}`);
-  return data;
-}
+const post = (path, body) => request("POST", path, body || {});
+const get = (path) => request("GET", path);
 
 export const api = {
   getServers: () => get("/api/servers"),
-  getWorld: () => get("/api/world"),
   selectServer: (server_id) => post("/api/server/select", { server_id }),
   setRunning: (running) => post("/api/run", { running }),
   setSpeed: (mult) => post("/api/speed", { mult }),
   setOptimizer: (on) => post("/api/optimizer", { on }),
-  triggerDisaster: (edge_id, duration_min = 42, incident_type) =>
-    post("/api/disaster/trigger", { edge_id, duration_min, incident_type }),
-  // Pass an array of 2+ ids to trigger several incidents in one shot, e.g. ["BC","CD"].
-  triggerDisasters: (edge_ids, duration_min = 42, incident_type) =>
-    post("/api/disaster/trigger", { edge_ids, duration_min, incident_type }),
-  trackControl: (edge_id, action, duration_min = 42) =>
-    post("/api/track/control", { edge_id, action, duration_min }),
-  // Pass an array of 2+ ids to fail/block/clear several tracks at once.
-  trackControlMulti: (edge_ids, action, duration_min = 42) =>
-    post("/api/track/control", { edge_ids, action, duration_min }),
   reset: () => post("/api/reset"),
-  freightOrder: (origin, destination, cargo, quantity) =>
-    post("/api/freight-order", { origin, destination, cargo, quantity }),
+  trackControl: (edge_id, action, duration_min = 42) => post("/api/track/control", { edge_id, action, duration_min }),
   holdTrain: (train_id, hold) => post("/api/hold", { train_id, hold }),
-  changeRoute: (train_id, destination, via = []) =>
-    post("/api/route", { train_id, destination, via }),
-  whatIf: (edge_id, duration_min = 42, horizon_min = 120) =>
-    post("/api/whatif", { edge_id, duration_min, horizon_min }),
+  changeRoute: (train_id, destination, via = []) => post("/api/route", { train_id, destination, via }),
+  freightOrder: (origin, destination, cargo, quantity) => post("/api/freight-order", { origin, destination, cargo, quantity }),
+  whatIf: (edge_id, duration_min = 42, horizon_min = 120) => post("/api/whatif", { edge_id, duration_min, horizon_min }),
 };

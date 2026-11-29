@@ -1,0 +1,212 @@
+// Topology indexing, train positioning and display formatting.
+
+const ZONES = {
+  CR: "Central Railway", WR: "Western Railway", NR: "Northern Railway", SR: "Southern Railway",
+  ER: "Eastern Railway", NER: "North Eastern Railway", NFR: "Northeast Frontier Railway",
+  SER: "South Eastern Railway", SCR: "South Central Railway", ECR: "East Central Railway",
+  ECOR: "East Coast Railway", NCR: "North Central Railway", NWR: "North Western Railway",
+  SECR: "South East Central Railway", SWR: "South Western Railway", WCR: "West Central Railway",
+  KR: "Konkan Railway", KRCL: "Konkan Railway", MR: "Metro Railway, Kolkata",
+};
+
+export function zoneName(code) {
+  if (!code) return "";
+  return ZONES[code.toUpperCase()] || code;
+}
+
+// Principal stations shown on the national overview (by station code).
+const PRINCIPAL = new Set(`NDLS DLI NZM ANVT MMCT CSMT LTT BDTS HWH SDAH KOAA MAS MS SBC YPR SC HYB KCG BZA NGP ET BPL JBP
+KOTA RTM BRC ADI ST JP AII JU BKN UDZ LKO LJN CNB PRYJ DDU BSB PNBE GAYA DHN ASN KGP BBS PURI CTC VSKP RJY GNT GTL
+KPD ED CBE SA MDU TPJ TEN CAPE TVC QLN ERS CLT MAQ MAO UBL MYS PUNE SUR MMR BSL AK GWL VGLJ AGC MTJ UMB LDH ASR JAT
+SVDK DDN HW MB BE GKP NJP GHY DBRG LMG AGTL SBP R BSP RNC TATA JSG BKSC RE BTI FZR JUC BKN JSM BME OKHA RJT JAM PBR
+VRL GIMB HAPA SBIB PNU AJJ KYQ DMV BGP MFP SPJ SEE CPR BJU RXL DBG NKE SHC KIR`.split(/\s+/));
+
+function pairKey(a, b) {
+  return a < b ? `${a}|${b}` : `${b}|${a}`;
+}
+
+function segLen(a, b) {
+  const k = Math.cos(((a[1] + b[1]) / 2) * (Math.PI / 180));
+  return Math.hypot((b[0] - a[0]) * k, b[1] - a[1]);
+}
+
+export function indexTopology(raw) {
+  const stations = raw.stations || [];
+  const edges = raw.edges || [];
+  const isGeo = stations.some((s) => s.lat || s.lng);
+  const stationById = new Map(stations.map((s) => [s.id, s]));
+  const coords = new Map();
+  for (const s of stations) {
+    // Synthetic demo networks have no geography: lay their schematic x/y
+    // out in an empty part of the map so the same renderer can show them.
+    coords.set(s.id, isGeo ? [s.lng, s.lat] : [s.x / 100, -s.y / 100]);
+  }
+  const edgeById = new Map();
+  const edgeIndex = new Map();
+  const byPair = new Map();
+  const neighbours = new Map();
+  const lines = [];
+  edges.forEach((e, i) => {
+    edgeById.set(e.id, e);
+    edgeIndex.set(e.id, i);
+    byPair.set(pairKey(e.from_id, e.to_id), e);
+    if (!neighbours.has(e.from_id)) neighbours.set(e.from_id, []);
+    if (!neighbours.has(e.to_id)) neighbours.set(e.to_id, []);
+    neighbours.get(e.from_id).push({ station: e.to_id, edge: e });
+    neighbours.get(e.to_id).push({ station: e.from_id, edge: e });
+    lines.push(isGeo && e.geometry && e.geometry.length >= 2 ? e.geometry : [coords.get(e.from_id), coords.get(e.to_id)]);
+  });
+  const rank = new Map();
+  for (const s of stations) {
+    const degree = (neighbours.get(s.id) || []).length;
+    let r = 1;
+    if (!isGeo || PRINCIPAL.has((s.ref || "").toUpperCase())) r = 4;
+    else if (s.kind === "hub" || degree >= 4) r = 3;
+    else if (degree >= 3 || s.kind === "junction") r = 2;
+    rank.set(s.id, r);
+  }
+  let west = Infinity, south = Infinity, east = -Infinity, north = -Infinity;
+  for (const [lng, lat] of coords.values()) {
+    if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
+    west = Math.min(west, lng); east = Math.max(east, lng);
+    south = Math.min(south, lat); north = Math.max(north, lat);
+  }
+  const cumCache = new Map();
+  return {
+    serverId: raw.server_id,
+    isGeo,
+    stations,
+    edges,
+    lines,
+    stationById,
+    edgeById,
+    edgeIndex,
+    neighbours,
+    coords,
+    rank,
+    bounds: Number.isFinite(west) ? [[west, south], [east, north]] : null,
+    edgeBetween: (a, b) => byPair.get(pairKey(a, b)),
+    cumulative(i) {
+      if (!cumCache.has(i)) {
+        const line = lines[i];
+        const cum = [0];
+        for (let k = 1; k < line.length; k++) cum.push(cum[k - 1] + segLen(line[k - 1], line[k]));
+        cumCache.set(i, cum);
+      }
+      return cumCache.get(i);
+    },
+  };
+}
+
+function pointAlong(line, cum, frac) {
+  const total = cum[cum.length - 1];
+  if (!(total > 0)) return line[0];
+  const target = frac * total;
+  let k = 1;
+  while (k < cum.length - 1 && cum[k] < target) k++;
+  const span = cum[k] - cum[k - 1] || 1;
+  const t = Math.min(1, Math.max(0, (target - cum[k - 1]) / span));
+  return [line[k - 1][0] + (line[k][0] - line[k - 1][0]) * t, line[k - 1][1] + (line[k][1] - line[k - 1][1]) * t];
+}
+
+/** Where a train is right now, following the real track geometry. */
+export function trainCoords(train, topo) {
+  const route = train.route || [];
+  const idx = train.route_idx || 0;
+  const a = route[idx];
+  const b = route[idx + 1];
+  const pa = topo.coords.get(a);
+  const moving = train.status === "running" && (train.progress || 0) > 0;
+  if (!b || !moving || !pa) return pa || null;
+  const e = topo.edgeBetween(a, b);
+  if (!e) return pa;
+  const i = topo.edgeIndex.get(e.id);
+  let frac = Math.min(1, Math.max(0, train.progress));
+  if (e.from_id !== a) frac = 1 - frac; // geometry runs from_id -> to_id
+  return pointAlong(topo.lines[i], topo.cumulative(i), frac);
+}
+
+/** Edges a train still has to run over, in order. */
+export function remainingRouteEdges(train, topo) {
+  const route = train.route || [];
+  const out = [];
+  for (let k = Math.max(0, train.route_idx || 0); k < route.length - 1; k++) {
+    const e = topo.edgeBetween(route[k], route[k + 1]);
+    if (e) out.push(e);
+  }
+  return out;
+}
+
+export function boundsOfEdges(edges, topo) {
+  let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+  for (const edge of edges) {
+    for (const [lng, lat] of topo.lines[topo.edgeIndex.get(edge.id)]) {
+      w = Math.min(w, lng); e = Math.max(e, lng); s = Math.min(s, lat); n = Math.max(n, lat);
+    }
+  }
+  return Number.isFinite(w) ? [[w, s], [e, n]] : null;
+}
+
+export function edgeMidpoint(edge, topo) {
+  const i = topo.edgeIndex.get(edge.id);
+  if (i === undefined) return null;
+  return pointAlong(topo.lines[i], topo.cumulative(i), 0.5);
+}
+
+// ---- formatting --------------------------------------------------------------
+
+const NUM = new Intl.NumberFormat("en-IN");
+export const fmtNum = (n) => NUM.format(Math.round(n || 0));
+
+export function fmtKm(km) {
+  if (km == null) return "";
+  return km >= 10 ? `${fmtNum(km)} km` : `${(Math.round(km * 10) / 10).toLocaleString("en-IN")} km`;
+}
+
+export function fmtClock(minutes) {
+  const m = Math.floor(minutes || 0);
+  return `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
+
+export function fmtDuration(minutes) {
+  const m = Math.round(minutes || 0);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
+}
+
+const WAIT_REASON = {
+  platform: "for a free platform",
+  congestion: "for the section ahead to clear",
+  blocked: "at a blocked section",
+  interlocking: "for the junction to clear",
+  route: "for a safe route",
+};
+
+export function trainStatusText(t) {
+  switch (t.status) {
+    case "scheduled": return "Not yet departed";
+    case "running": return "Running";
+    case "waiting": return `Waiting ${WAIT_REASON[t.waiting_reason] || ""}`.trim();
+    case "dwelling": return "Stopped at a station";
+    case "arrived": return "Arrived";
+    case "returning": return "Returning to base";
+    case "available": return "Available for a new working";
+    case "held": return "Held by controller";
+    case "completed": return "Completed";
+    default: return t.status || "";
+  }
+}
+
+export function stationName(topo, id) {
+  return topo?.stationById.get(id)?.name || id || "";
+}
+
+export function edgeName(topo, edge) {
+  if (!edge) return "";
+  return `${stationName(topo, edge.from_id)} – ${stationName(topo, edge.to_id)}`;
+}
+
+export function trainTypeLabel(type) {
+  return type === "freight" ? "Freight" : type === "emergency" ? "Relief" : "Passenger";
+}
