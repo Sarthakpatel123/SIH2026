@@ -1,0 +1,82 @@
+import { useState } from "react";
+import { api } from "../api";
+import WhatIf from "./WhatIf";
+import { edgeName, fmtClock, fmtDuration, fmtKm, fmtNum, stationName } from "../lib/network";
+
+export default function TrackDetail({ edge, topo, live, act, pick }) {
+  const [duration, setDuration] = useState(42);
+  const liveEdge = (live?.edges_live || []).find((e) => e.id === edge.id);
+  const incident = (live?.disasters || []).find((d) => d.active && d.edge_id === edge.id);
+  const trains = live?.trains || [];
+  const occupants = (liveEdge?.occupied_by || []).map((id) => trains.find((t) => t.id === id)).filter(Boolean);
+  const LINES = ["Single line", "Single line", "Double line", "Triple line", "Quadruple line"];
+  const kind = edge.freight_only ? "Dedicated freight corridor" : LINES[Math.min(4, Math.max(1, edge.capacity))];
+  const name = edgeName(topo, edge);
+
+  return (
+    <div className="detail">
+      <header className="section-head">
+        <h2 className="section-title">
+          <button type="button" className="link-btn" onClick={() => pick({ type: "station", id: edge.from_id })}>{stationName(topo, edge.from_id)}</button>
+          <span aria-hidden="true"> – </span>
+          <button type="button" className="link-btn" onClick={() => pick({ type: "station", id: edge.to_id })}>{stationName(topo, edge.to_id)}</button>
+        </h2>
+        <p className="muted">{kind}, {fmtKm(edge.length)}</p>
+      </header>
+
+      <p className={`status-line ${incident ? "is-danger" : "is-clear"}`}>
+        {incident
+          ? `${incident.incident_type === "flood" ? "Flooded" : "Track failure"}. Blocked until ${fmtClock(incident.clear_at)}.`
+          : "Clear for traffic."}
+      </p>
+
+      <dl className="facts">
+        <dt>Trains on it</dt>
+        <dd>
+          {occupants.length === 0 ? "None" : occupants.map((t, i) => (
+            <span key={t.id}>
+              {i > 0 && ", "}
+              <button type="button" className="link-btn" onClick={() => pick({ type: "train", id: t.id })}>{t.service_id || t.id}</button>
+            </span>
+          ))}
+        </dd>
+        <dt>Capacity</dt><dd>{edge.capacity} train{edge.capacity > 1 ? "s" : ""} at a time</dd>
+        {edge.max_load > 0 && (<><dt>Freight load</dt><dd>{fmtNum(liveEdge?.freight_load || 0)} of {fmtNum(edge.max_load)} t</dd></>)}
+        {edge.geometry_source === "osm_gap_bridged" && (
+          <><dt>Map data</dt><dd>Crosses a gap in OpenStreetMap that the network builder closed</dd></>
+        )}
+      </dl>
+
+      <h3>Close this section</h3>
+      {incident ? (
+        <div className="actions">
+          <button type="button" className="btn btn-clear" onClick={() => act(() => api.trackControl(edge.id, "clear"), `Reopened ${name}.`)}>
+            Reopen section
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="field">
+            <label htmlFor={`dur-${edge.id}`}>For</label>
+            <select id={`dur-${edge.id}`} value={duration} onChange={(e) => setDuration(Number(e.target.value))}>
+              {[20, 42, 60, 120, 240].map((m) => <option key={m} value={m}>{fmtDuration(m)}</option>)}
+            </select>
+          </div>
+          <div className="actions">
+            <button type="button" className="btn btn-danger-solid"
+              onClick={() => act(() => api.trackControl(edge.id, "flood", duration), `Flooded ${name} for ${fmtDuration(duration)}.`)}>
+              Flood section
+            </button>
+            <button type="button" className="btn btn-danger"
+              onClick={() => act(() => api.trackControl(edge.id, "track_failure", duration), `Track failure on ${name} for ${fmtDuration(duration)}.`)}>
+              Fail section
+            </button>
+          </div>
+        </>
+      )}
+
+      <h3>What if it closes?</h3>
+      <WhatIf edgeId={edge.id} act={act} />
+    </div>
+  );
+}

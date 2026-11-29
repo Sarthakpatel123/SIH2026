@@ -1,0 +1,466 @@
+import { useEffect, useRef } from "react";
+import maplibregl from "maplibre-gl";
+import { buildMapStyle } from "../lib/mapStyle";
+import { PALETTE } from "../lib/palette";
+import {
+  trainCoords, remainingRouteEdges, boundsOfEdges, edgeMidpoint, edgeName, trainTypeLabel,
+} from "../lib/network";
+
+const FONT_MEDIUM = ["Noto Sans Medium"];
+const FONT_REGULAR = ["Noto Sans Regular"];
+const EMPTY = { type: "FeatureCollection", features: [] };
+const CLICKABLE = ["trains", "stations-4", "stations-3", "stations-2", "stations-1", "rail-hit"];
+const TWEEN_MS = 520;
+
+const prefersReducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+// Station-nameboard plate (yellow, black inset rule), stretchable so MapLibre
+// can wrap it around label text with icon-text-fit.
+function plateImage() {
+  const r = 2, w = 40, h = 24;
+  const canvas = document.createElement("canvas");
+  canvas.width = w * r;
+  canvas.height = h * r;
+  const g = canvas.getContext("2d");
+  g.scale(r, r);
+  g.fillStyle = "#F7C600";
+  g.fillRect(0, 0, w, h);
+  g.strokeStyle = "#000000";
+  g.lineWidth = 1.1;
+  g.strokeRect(2, 2, w - 4, h - 4);
+  return {
+    image: g.getImageData(0, 0, w * r, h * r),
+    options: { pixelRatio: r, stretchX: [[8 * r, 32 * r]], stretchY: [[8 * r, 16 * r]], content: [6 * r, 4 * r, 34 * r, 20 * r] },
+  };
+}
+
+function tracksData(topo) {
+  return {
+    type: "FeatureCollection",
+    features: topo.edges.map((e, i) => ({
+      type: "Feature",
+      id: i,
+      properties: { id: e.id, fo: e.freight_only ? 1 : 0, br: e.geometry_source === "osm_gap_bridged" ? 1 : 0 },
+      geometry: { type: "LineString", coordinates: topo.lines[i] },
+    })),
+  };
+}
+
+function stationsData(topo) {
+  return {
+    type: "FeatureCollection",
+    features: topo.stations.map((s, i) => ({
+      type: "Feature",
+      id: i,
+      properties: { id: s.id, name: s.name, rank: topo.rank.get(s.id) || 1 },
+      geometry: { type: "Point", coordinates: topo.coords.get(s.id) },
+    })),
+  };
+}
+
+function width(base) {
+  return ["interpolate", ["exponential", 1.6], ["zoom"], 4, base * 0.6, 8, base * 1.2, 12, base * 2.4, 16, base * 4];
+}
+
+function installLayers(map, theme) {
+  if (map.getSource("tracks")) return;
+  const p = PALETTE[theme] || PALETTE.light;
+  if (!map.hasImage("plate")) {
+    const { image, options } = plateImage();
+    map.addImage("plate", image, options);
+  }
+  map.addSource("tracks", {
+    type: "geojson",
+    data: EMPTY,
+    tolerance: 0.25,
+    attribution: 'Rail network © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  });
+  map.addSource("stations", { type: "geojson", data: EMPTY });
+  map.addSource("trains", { type: "geojson", data: EMPTY });
+
+  const round = { "line-cap": "round", "line-join": "round" };
+  const stateOpacity = (key, on) => ["case", ["boolean", ["feature-state", key], false], on, 0];
+  map.addLayer({ id: "rail-highlight", type: "line", source: "tracks", layout: round,
+    paint: { "line-color": p.highlight, "line-width": width(7), "line-opacity": stateOpacity("selected", 0.95) } });
+  map.addLayer({ id: "rail", type: "line", source: "tracks", filter: ["==", ["get", "fo"], 0], layout: round,
+    paint: { "line-color": p.rail, "line-width": width(1) } });
+  map.addLayer({ id: "rail-freight", type: "line", source: "tracks", filter: ["==", ["get", "fo"], 1],
+    paint: { "line-color": p.railFreight, "line-width": width(1.15), "line-dasharray": [2.2, 1.4] } });
+  map.addLayer({ id: "rail-repaired", type: "line", source: "tracks", filter: ["==", ["get", "br"], 1],
+    layout: { ...round, visibility: "none" }, paint: { "line-color": p.repaired, "line-width": width(2.6) } });
+  map.addLayer({ id: "rail-route", type: "line", source: "tracks", layout: round,
+    paint: { "line-color": p.route, "line-width": width(2.8), "line-opacity": stateOpacity("route", 0.9) } });
+  map.addLayer({ id: "rail-occupied", type: "line", source: "tracks", layout: round,
+    paint: { "line-color": p.railOccupied, "line-width": width(2), "line-opacity": stateOpacity("occupied", 1) } });
+  map.addLayer({ id: "rail-blocked", type: "line", source: "tracks",
+    paint: { "line-color": p.blocked, "line-width": width(3.4), "line-dasharray": [1.1, 0.7], "line-opacity": stateOpacity("blocked", 1) } });
+  map.addLayer({ id: "rail-hit", type: "line", source: "tracks", paint: { "line-color": "#000", "line-width": 14, "line-opacity": 0 } });
+
+  const radius = (low, high) => ["interpolate", ["linear"], ["zoom"], 4, low, 10, (low + high) / 2, 16, high];
+  for (const [rank, minzoom] of [[1, 9], [2, 7.5], [3, 6], [4, 0]]) {
+    const major = rank >= 3;
+    map.addLayer({
+      id: `stations-${rank}`, type: "circle", source: "stations", minzoom, filter: ["==", ["get", "rank"], rank],
+      paint: {
+        "circle-radius": rank === 4 ? radius(2.8, 7.5) : major ? radius(2.4, 6.5) : radius(1.8, 5),
+        "circle-color": major ? p.majorFill : p.stationFill,
+        "circle-stroke-color": major ? p.majorStroke : p.stationStroke,
+        "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 4, 0.9, 12, 1.6],
+      },
+    });
+  }
+  map.addLayer({ id: "station-selected", type: "circle", source: "stations", filter: ["==", ["get", "id"], "__none__"],
+    paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 8, 14, 15], "circle-color": "rgba(0,0,0,0)",
+      "circle-stroke-color": p.highlight, "circle-stroke-width": 3.5 } });
+
+  const plate = (size) => ({
+    "text-field": ["get", "name"], "text-font": FONT_MEDIUM, "text-size": size, "text-transform": "uppercase",
+    "text-letter-spacing": 0.03, "text-anchor": "left", "text-offset": [0.95, 0], "text-max-width": 14,
+    "icon-image": "plate", "icon-text-fit": "both", "icon-text-fit-padding": [2, 5, 1, 5],
+    "text-padding": 6, "symbol-sort-key": ["-", 10, ["get", "rank"]],
+  });
+  const plain = (size) => ({
+    "text-field": ["get", "name"], "text-font": FONT_REGULAR, "text-size": size, "text-anchor": "left",
+    "text-offset": [0.8, 0], "text-max-width": 10, "text-padding": 3,
+  });
+  // MapLibre places symbols from the top layer down, so the most important
+  // labels go on top: principal stations win any collision.
+  const halo = { "text-color": p.label, "text-halo-color": p.labelHalo, "text-halo-width": 1.5 };
+  map.addLayer({ id: "labels-1", type: "symbol", source: "stations", minzoom: 11, filter: ["==", ["get", "rank"], 1],
+    layout: plain(11), paint: halo });
+  map.addLayer({ id: "labels-2", type: "symbol", source: "stations", minzoom: 9, filter: ["==", ["get", "rank"], 2],
+    layout: plain(11.5), paint: halo });
+  map.addLayer({ id: "labels-3", type: "symbol", source: "stations", minzoom: 7.3, filter: ["==", ["get", "rank"], 3],
+    layout: plate(10.5), paint: { "text-color": "#000000" } });
+  map.addLayer({ id: "labels-4", type: "symbol", source: "stations", minzoom: 4.4, filter: ["==", ["get", "rank"], 4],
+    layout: plate(["interpolate", ["linear"], ["zoom"], 4.4, 9.5, 10, 12.5]), paint: { "text-color": "#000000" } });
+
+  map.addLayer({
+    id: "trains", type: "circle", source: "trains",
+    paint: {
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, ["case", ["get", "sel"], 6.5, 3.6], 10,
+        ["case", ["get", "sel"], 9.5, 6], 15, ["case", ["get", "sel"], 13, 9]],
+      "circle-color": ["match", ["get", "type"], "freight", p.freight, "emergency", p.emergency, p.passenger],
+      "circle-stroke-color": ["match", ["get", "status"], "waiting", p.waiting, "held", p.blocked, p.trainStroke],
+      "circle-stroke-width": ["match", ["get", "status"], ["waiting", "held"], 2.6, 1.6],
+    },
+  });
+  const trainLabel = { "text-field": ["get", "label"], "text-font": FONT_MEDIUM, "text-size": 11.5, "text-anchor": "top",
+    "text-offset": [0, 0.9], "text-padding": 2 };
+  map.addLayer({ id: "train-labels", type: "symbol", source: "trains", minzoom: 8.5, filter: ["!", ["get", "sel"]],
+    layout: trainLabel, paint: halo });
+  map.addLayer({ id: "train-label-selected", type: "symbol", source: "trains", filter: ["get", "sel"],
+    layout: { ...trainLabel, "text-size": 13, "text-allow-overlap": true }, paint: { ...halo, "text-halo-width": 2 } });
+}
+
+function shortLabel(t) {
+  const sid = t.service_id || t.id;
+  const m = /^(\d{5})\b/.exec(sid);
+  return m ? m[1] : sid;
+}
+
+export default function RailMap({ topo, live, selection, onSelect, theme, showRepairs, focus }) {
+  const containerRef = useRef(null);
+  const mapRef = useRef(null);
+  const ready = useRef(false);
+  const props = useRef({});
+  props.current = { topo, live, selection, onSelect, theme, showRepairs };
+  const st = useRef({
+    edgeStates: new Map(), routeEdges: new Set(), selectedEdge: null, incidents: new Map(),
+    from: new Map(), to: new Map(), info: new Map(), shown: new Map(), t0: 0, raf: 0, fittedFor: null, theme,
+  });
+
+  // ---- sync helpers (read the latest props through the ref) -------------------
+  const syncTopology = () => {
+    const map = mapRef.current;
+    const { topo: t } = props.current;
+    if (!map || !ready.current || !t) return;
+    map.getSource("tracks").setData(tracksData(t));
+    map.getSource("stations").setData(stationsData(t));
+    st.current.edgeStates = new Map();
+    st.current.routeEdges = new Set();
+    st.current.selectedEdge = null;
+    if (st.current.fittedFor !== t.serverId && t.bounds) {
+      map.fitBounds(t.bounds, { padding: 48, duration: 0 });
+      st.current.fittedFor = t.serverId;
+    }
+  };
+
+  const syncEdges = () => {
+    const map = mapRef.current;
+    const { topo: t, live: l } = props.current;
+    if (!map || !ready.current || !t) return;
+    const next = new Map();
+    for (const el of l?.edges_live || []) {
+      const i = t.edgeIndex.get(el.id);
+      if (i !== undefined) next.set(i, { blocked: !!el.blocked, occupied: (el.occupied_by || []).length > 0 });
+    }
+    for (const i of st.current.edgeStates.keys()) {
+      if (!next.has(i)) map.setFeatureState({ source: "tracks", id: i }, { blocked: false, occupied: false });
+    }
+    for (const [i, s] of next) map.setFeatureState({ source: "tracks", id: i }, s);
+    st.current.edgeStates = next;
+
+    // Incident markers at the middle of each blocked section.
+    const active = new Map();
+    for (const d of l?.disasters || []) {
+      const edge = t.edgeById.get(d.edge_id);
+      if (d.active && edge) active.set(edge.id, { edge, type: d.incident_type });
+    }
+    for (const [id, marker] of st.current.incidents) {
+      if (!active.has(id)) { marker.remove(); st.current.incidents.delete(id); }
+    }
+    for (const [id, { edge, type }] of active) {
+      if (st.current.incidents.has(id)) continue;
+      const mid = edgeMidpoint(edge, t);
+      if (!mid) continue;
+      const el = document.createElement("div");
+      el.className = "incident-marker";
+      el.title = `${type === "flood" ? "Flood" : "Track failure"}: ${edgeName(t, edge)}`;
+      const marker = new maplibregl.Marker({ element: el }).setLngLat(mid).addTo(map);
+      st.current.incidents.set(id, marker);
+    }
+  };
+
+  const syncSelection = () => {
+    const map = mapRef.current;
+    const { topo: t, live: l, selection: sel } = props.current;
+    if (!map || !ready.current || !t) return;
+    if (st.current.selectedEdge !== null) {
+      map.setFeatureState({ source: "tracks", id: st.current.selectedEdge }, { selected: false });
+      st.current.selectedEdge = null;
+    }
+    if (sel?.type === "edge") {
+      const i = t.edgeIndex.get(sel.id);
+      if (i !== undefined) {
+        map.setFeatureState({ source: "tracks", id: i }, { selected: true });
+        st.current.selectedEdge = i;
+      }
+    }
+    map.setFilter("station-selected", ["==", ["get", "id"], sel?.type === "station" ? sel.id : "__none__"]);
+    const train = sel?.type === "train" ? (l?.trains || []).find((x) => x.id === sel.id) : null;
+    const route = new Set(train ? remainingRouteEdges(train, t).map((e) => t.edgeIndex.get(e.id)) : []);
+    for (const i of st.current.routeEdges) if (!route.has(i)) map.setFeatureState({ source: "tracks", id: i }, { route: false });
+    for (const i of route) if (!st.current.routeEdges.has(i)) map.setFeatureState({ source: "tracks", id: i }, { route: true });
+    st.current.routeEdges = route;
+  };
+
+  const drawTrains = (now) => {
+    const map = mapRef.current;
+    const s = st.current;
+    const k = prefersReducedMotion() ? 1 : Math.min(1, (now - s.t0) / TWEEN_MS);
+    const selId = props.current.selection?.type === "train" ? props.current.selection.id : null;
+    const features = [];
+    const shown = new Map();
+    for (const [id, to] of s.to) {
+      const from = s.from.get(id) || to;
+      const pos = [from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k];
+      shown.set(id, pos);
+      const info = s.info.get(id);
+      features.push({
+        type: "Feature",
+        properties: { id, type: info.type, status: info.status, label: info.label, sel: id === selId },
+        geometry: { type: "Point", coordinates: pos },
+      });
+    }
+    s.shown = shown;
+    map?.getSource("trains")?.setData({ type: "FeatureCollection", features });
+    s.raf = k < 1 ? requestAnimationFrame(drawTrains) : 0;
+  };
+
+  const syncTrains = () => {
+    const { topo: t, live: l } = props.current;
+    if (!mapRef.current || !ready.current || !t) return;
+    const s = st.current;
+    const from = new Map();
+    const to = new Map();
+    const info = new Map();
+    for (const tr of l?.trains || []) {
+      if (!tr.started || tr.status === "available") continue;
+      const pos = trainCoords(tr, t);
+      if (!pos) continue;
+      const prev = s.shown.get(tr.id);
+      // Snap instead of gliding across the map after a reroute or reset.
+      const near = prev && Math.abs(prev[0] - pos[0]) + Math.abs(prev[1] - pos[1]) < 0.6;
+      from.set(tr.id, near ? prev : pos);
+      to.set(tr.id, pos);
+      info.set(tr.id, { type: tr.type, status: tr.status, label: shortLabel(tr) });
+    }
+    s.from = from;
+    s.to = to;
+    s.info = info;
+    s.t0 = performance.now();
+    if (!s.raf) s.raf = requestAnimationFrame(drawTrains);
+  };
+
+  const applyRepairs = () => {
+    const map = mapRef.current;
+    if (map && ready.current && map.getLayer("rail-repaired")) {
+      map.setLayoutProperty("rail-repaired", "visibility", props.current.showRepairs ? "visible" : "none");
+    }
+  };
+
+  const restore = () => {
+    syncTopology();
+    syncEdges();
+    syncSelection();
+    syncTrains();
+    applyRepairs();
+  };
+
+  // ---- create the map once ------------------------------------------------------
+  useEffect(() => {
+    let disposed = false;
+    let map;
+    let hoverFrame = 0;
+    const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: "map-tip", offset: 10 });
+
+    const featureAt = (point) => {
+      const layers = CLICKABLE.filter((id) => map.getLayer(id));
+      const box = [[point.x - 5, point.y - 5], [point.x + 5, point.y + 5]];
+      const feats = map.queryRenderedFeatures(box, { layers });
+      return feats.find((f) => f.layer.id === "trains")
+        || feats.find((f) => f.layer.id.startsWith("stations-"))
+        || feats.find((f) => f.layer.id === "rail-hit")
+        || null;
+    };
+
+    const describe = (f) => {
+      const { topo: t, live: l } = props.current;
+      if (!t) return "";
+      if (f.layer.id === "trains") {
+        const tr = (l?.trains || []).find((x) => x.id === f.properties.id);
+        return tr ? `${tr.service_id || tr.id} (${trainTypeLabel(tr.type).toLowerCase()})` : f.properties.id;
+      }
+      if (f.layer.id.startsWith("stations-")) {
+        const s = t.stationById.get(f.properties.id);
+        return s ? (s.ref ? `${s.name} (${s.ref})` : s.name) : "";
+      }
+      return edgeName(t, t.edgeById.get(f.properties.id));
+    };
+
+    buildMapStyle(props.current.theme).then((style) => {
+      if (disposed) return;
+      map = new maplibregl.Map({
+        container: containerRef.current,
+        style,
+        center: [80.5, 22.6],
+        zoom: 4.2,
+        minZoom: 2.5,
+        maxZoom: 16.5,
+        dragRotate: false,
+        pitchWithRotate: false,
+        touchPitch: false,
+        attributionControl: { compact: true },
+      });
+      map.touchZoomRotate.disableRotation();
+      map.keyboard.disableRotation();
+      map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
+      map.addControl(new maplibregl.ScaleControl({ unit: "metric", maxWidth: 110 }), "bottom-right");
+      mapRef.current = map;
+
+      map.on("style.load", () => {
+        installLayers(map, st.current.theme);
+        ready.current = true;
+        restore();
+      });
+
+      map.on("click", (e) => {
+        const f = featureAt(e.point);
+        const select = props.current.onSelect;
+        if (!f) return select(null);
+        if (f.layer.id === "trains") return select({ type: "train", id: f.properties.id });
+        if (f.layer.id.startsWith("stations-")) return select({ type: "station", id: f.properties.id });
+        return select({ type: "edge", id: f.properties.id });
+      });
+
+      map.on("mousemove", (e) => {
+        if (hoverFrame) return;
+        hoverFrame = requestAnimationFrame(() => {
+          hoverFrame = 0;
+          if (!ready.current) return;
+          const f = featureAt(e.point);
+          map.getCanvas().style.cursor = f ? "pointer" : "";
+          const text = f ? describe(f) : "";
+          if (text) popup.setLngLat(e.lngLat).setText(text).addTo(map);
+          else popup.remove();
+        });
+      });
+      map.on("mouseout", () => popup.remove());
+      const markMoved = (e) => { if (e.originalEvent) st.current.userMoved = true; };
+      map.on("dragstart", markMoved);
+      map.on("zoomstart", markMoved);
+    });
+
+    // Keep the whole network framed when the window changes size, until the
+    // operator moves the map themselves.
+    const ro = new ResizeObserver(() => {
+      const m = mapRef.current;
+      if (!m) return;
+      m.resize();
+      const t = props.current.topo;
+      if (!st.current.userMoved && t?.bounds && ready.current) m.fitBounds(t.bounds, { padding: 48, duration: 0 });
+    });
+    ro.observe(containerRef.current);
+    return () => {
+      disposed = true;
+      ro.disconnect();
+      cancelAnimationFrame(st.current.raf);
+      cancelAnimationFrame(hoverFrame);
+      for (const m of st.current.incidents.values()) m.remove();
+      st.current.incidents.clear();
+      popup.remove();
+      mapRef.current?.remove();
+      mapRef.current = null;
+      ready.current = false;
+    };
+  }, []);
+
+  // ---- react to prop changes ----------------------------------------------------
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || st.current.theme === theme) return;
+    st.current.theme = theme;
+    ready.current = false;
+    for (const m of st.current.incidents.values()) m.remove();
+    st.current.incidents.clear();
+    // diff:false forces a full reload so style.load fires and our layers are reinstalled.
+    buildMapStyle(theme).then((style) => map.setStyle(style, { diff: false }));
+  }, [theme]);
+
+  useEffect(() => { syncTopology(); syncEdges(); syncSelection(); syncTrains(); }, [topo]);
+  useEffect(() => { syncEdges(); syncTrains(); if (props.current.selection?.type === "train") syncSelection(); }, [live]);
+  useEffect(() => { syncSelection(); syncTrains(); }, [selection]);
+  useEffect(() => { applyRepairs(); }, [showRepairs]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !focus || !topo) return;
+    st.current.userMoved = true;
+    const duration = prefersReducedMotion() ? 0 : 900;
+    if (focus.type === "station") {
+      const c = topo.coords.get(focus.id);
+      if (c) map.flyTo({ center: c, zoom: Math.max(map.getZoom(), 10.5), duration });
+    } else if (focus.type === "edge") {
+      const e = topo.edgeById.get(focus.id);
+      const b = e && boundsOfEdges([e], topo);
+      if (b) map.fitBounds(b, { padding: 140, maxZoom: 12.5, duration });
+    } else if (focus.type === "train") {
+      const tr = (live?.trains || []).find((x) => x.id === focus.id);
+      const b = tr && boundsOfEdges(remainingRouteEdges(tr, topo), topo);
+      if (b) map.fitBounds(b, { padding: 80, maxZoom: 11, duration });
+    } else if (focus.type === "network" && topo.bounds) {
+      map.fitBounds(topo.bounds, { padding: 48, duration });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
+
+  return (
+    <div
+      ref={containerRef}
+      className={`rail-map ${topo && !topo.isGeo ? "is-schematic" : ""}`}
+      role="application"
+      aria-label="Rail network map"
+    />
+  );
+}
