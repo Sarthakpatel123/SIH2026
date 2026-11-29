@@ -29,7 +29,8 @@ from .network_mumbai_pune_solapur import MUMBAI_PUNE_SOLAPUR_STATIONS, make_mumb
 from .network_konkan_maharashtra import KONKAN_MAHARASHTRA_STATIONS, make_konkan_maharashtra_edges, KONKAN_MAHARASHTRA_TRAIN_SEED
 from .network_maharashtra_master import MAHARASHTRA_MASTER_STATIONS, make_maharashtra_master_edges, MAHARASHTRA_MASTER_TRAIN_SEED
 from .network_maharashtra_full import MAHARASHTRA_FULL_STATIONS, MAHARASHTRA_FULL_EDGES, MAHARASHTRA_FULL_TRAIN_SEED
-from .network_india_full import INDIA_FULL_STATIONS, INDIA_FULL_EDGES, INDIA_FULL_TRAIN_SEED
+from .network_india_full import (INDIA_FULL_STATIONS, INDIA_FULL_EDGES, INDIA_FULL_TRAIN_SEED,
+                                 INDIA_FULL_DEPOT, INDIA_FULL_DEFAULT_DISASTER_EDGE)
 
 
 def _with_default_max_load(edges: List[Edge]) -> List[Edge]:
@@ -332,9 +333,9 @@ SERVERS_REGISTRY: Dict[str, ServerSpec] = {
         stations=INDIA_FULL_STATIONS,
         edges_factory=lambda: _with_default_max_load([Edge(**e.to_dict()) for e in INDIA_FULL_EDGES]),
         train_seed=INDIA_FULL_TRAIN_SEED,
-        default_disaster_edge=INDIA_FULL_EDGES[0].id if INDIA_FULL_EDGES else "",
+        default_disaster_edge=INDIA_FULL_DEFAULT_DISASTER_EDGE,
         default_disaster_type="flood",
-        emergency_depot_id=INDIA_FULL_STATIONS[0].id if INDIA_FULL_STATIONS else "",
+        emergency_depot_id=INDIA_FULL_DEPOT,
         recommended_cargo=["Steel", "Electronics", "Machinery", "Grain", "Textiles", "Cotton", "Sugar", "Mangoes", "Fish", "Coal"],
     ),
 
@@ -386,6 +387,16 @@ def get_server_spec(server_id: str) -> ServerSpec:
     return SERVERS_REGISTRY.get(server_id, SERVERS_REGISTRY[DEFAULT_SERVER_ID])
 
 
+_TRACK_COUNTS: Dict[str, int] = {}
+
+
+def _track_count(spec: ServerSpec) -> int:
+    # edges_factory() deep-copies every edge (10k+ for India); count once.
+    if spec.id not in _TRACK_COUNTS:
+        _TRACK_COUNTS[spec.id] = len(spec.edges_factory())
+    return _TRACK_COUNTS[spec.id]
+
+
 def list_servers_info() -> List[Dict]:
     return [
         {
@@ -397,7 +408,7 @@ def list_servers_info() -> List[Dict]:
             "description": s.description,
             "ping_ms": s.ping_ms,
             "stations_count": len(s.stations),
-            "tracks_count": len(s.edges_factory()),
+            "tracks_count": _track_count(s),
             "cargo_options": s.recommended_cargo,
             "default_disaster_edge": s.default_disaster_edge,
             "default_disaster_type": s.default_disaster_type,

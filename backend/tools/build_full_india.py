@@ -1,133 +1,568 @@
 #!/usr/bin/env python3
 """
-Builds the full-India geographic rail graph, the same way
-build_full_maharashtra.py builds the state one -- reused almost verbatim --
-but:
-  - reads STATIONS/TRACKS from local GeoJSON files instead of fetching a gist
-    (your osmium/ogr2ogr extracts are already India-scoped, so there's
-    nothing to download)
-  - there is no boundary polygon step: the source data IS the scope
-  - station identity uses `osm_id` (always present, always unique in your
-    extract) instead of `ref`/`code` (empty on ~7% of stations, and not
-    unique on ~1.2% of the rest -- several zones reuse short codes like
-    "STC"/"RN" across states). `ref` is kept only as a cosmetic label; it
-    is never used as the join key.
+Build the unified all-India station graph (backend/app/data/india_full.json)
+from the OpenStreetMap railway extract shipped in backend/app/data/.
 
-PERFORMANCE NOTE: this is ~20x the geometry Maharashtra had (100k+ track
-fragments vs a few thousand). The unary_union noding step is the expensive
-part and is single-threaded in GEOS -- expect this to take a while and use
-several GB of RAM. If it stalls or OOMs on your machine, the first things to
-relax are STATION_TOL_DEG / JUNCTION_ATTACH_DEG (fewer candidate segments
-per station) or dropping narrow_gauge tracks (DROP_NARROW_GAUGE=True below).
+Why this was rewritten
+----------------------
+The previous builder produced 1,101 disconnected pieces whose largest piece
+held only 346 of 9,133 stations. The causes, all fixed here:
+
+  * unary_union noding joined every line that *crosses* another one, so
+    flyovers and rail-over-rail bridges became fake junctions;
+  * metro / monorail stations (917 of them, whose tracks are not in the
+    extract) were snapped onto Indian Railways track up to 2 km away, or onto
+    the nearest track anywhere when nothing was within 2 km;
+  * duplicate OSM nodes for one station sat a few metres apart, and any
+    station-to-station edge shorter than 50 m (or track piece shorter than
+    20 m) was silently dropped -- with stations acting as walls in the walk,
+    every such pair cut the line in two;
+  * gaps were bridged only endpoint-to-endpoint within 150 m, so a branch
+    that stopped a few metres short of the main line *beside* it, or a line
+    with a missing mapped section, stayed disconnected.
+
+Pipeline
+--------
+ 1. Track graph. OSM ways are connected only where they share a vertex,
+    which is exactly how OSM models a physical junction or a joined line.
+ 2. Gap repair, two passes, both direction-checked so parallel tracks are
+    never stitched together sideways:
+      a) near-miss snapping: a dangling track end within SNAP_M of another
+         track is joined to it when the gap continues the way the track was
+         heading (ends that stop short of a junction or of each other);
+      b) gap bridging: a dangling end facing a *separate* piece of network
+         within BRIDGE_M is joined with a straight link, shortest first,
+         only while the two pieces are still disconnected -- plus facing
+         end-to-end breaks within MUTUAL_BRIDGE_M even inside one piece, so a
+         broken line is closed instead of detouring.
+ 3. Station selection: Indian Railways stations and halts only. Duplicate
+    OSM nodes of one station (same name, close together) are merged.
+ 4. Station attachment: each station is inserted into every track of its
+    corridor (all tracks within CORRIDOR_M of the nearest one), so up/down
+    lines and loops meet at the station, as they do via real crossovers.
+ 5. Station graph: from every station a shortest-path search runs along the
+    track graph and stops at the first station it meets on each branch.
+    Each such pair becomes one edge whose geometry is the real track path.
+    Short edges are never dropped (the old <50 m cut-off broke lines).
+
+Run from anywhere:  python backend/tools/build_full_india.py
+Outputs (in backend/app/data/):
+  india_full.json             the station graph the backend loads
+  india_build_report.json     counts, components, repairs, remaining gaps
+  india_topology_qa.geojson   every repair link + remaining gaps, for review
 """
 from __future__ import annotations
-import json, math, sys, os
-import multiprocessing as mp
+
+import argparse
+import gzip
+import heapq
+import json
+import math
+import re
+import time
+from collections import Counter, defaultdict
 from pathlib import Path
-from collections import defaultdict, deque
-from shapely.geometry import Point, LineString, MultiLineString, shape
-from shapely.ops import unary_union, substring
-from shapely.strtree import STRtree
 
-SCRIPT_ROOT = Path(__file__).resolve().parents[1]
-DATA_CANDIDATES = [SCRIPT_ROOT / 'backend' / 'app' / 'data', SCRIPT_ROOT / 'app' / 'data']
-DATA = next((p for p in DATA_CANDIDATES if p.exists()), DATA_CANDIDATES[0])
-DATA.mkdir(parents=True, exist_ok=True)
+import numpy as np
+import shapely
+from shapely import STRtree
 
-# Point these at your extracted files. Defaults assume you copied them into
-# the data dir; override with argv if you'd rather point at the originals:
-#   python3 build_full_india.py /path/india_stations.geojson /path/india_railways.geojson
-SRC_STATIONS_IN = Path(sys.argv[1]) if len(sys.argv) > 1 else DATA / 'india_stations.geojson'
-SRC_TRACKS_IN = Path(sys.argv[2]) if len(sys.argv) > 2 else DATA / 'india_railways.geojson'
+DATA = Path(__file__).resolve().parents[1] / 'app' / 'data'
 
-OUT = DATA / 'india_full.json'
-REPORT = DATA / 'india_build_report.json'
-SRC_STATIONS_OUT = DATA / 'india_source_stations.geojson'
-SRC_TRACKS_OUT = DATA / 'india_source_tracks.geojson'
-
-GRID = 100000.0
-STATION_TOL_DEG = 0.02
-JUNCTION_ATTACH_DEG = 0.0012
-ENDPOINT_BRIDGE_KM = 0.15
-DROP_NARROW_GAUGE = False  # set True to shed ~1,900 hill/heritage-line fragments if the build is too heavy
-ALLOWED_RAILWAY_VALUES = {'rail', 'light_rail'} | (set() if DROP_NARROW_GAUGE else {'narrow_gauge'})
-
-# Safety valve for the junction branch-exploration walk below. Each branch
-# carries its OWN copy of the visited-edges set (`nv = set(pvis)`), which is
-# needed to find genuinely distinct routes through a junction, but it also
-# means the same edges can be revisited across many independent branches --
-# there's no shared memoization. In a normal junction (a handful of
-# crossovers) this terminates almost immediately. In a dense yard/terminal
-# throat with dozens of parallel tracks all cross-connected by endpoint
-# bridging, the number of branch combinations can blow up badly enough to
-# make one station's walk take a very long time. This caps total stack pops
-# per (station, first-neighbor) walk -- once hit, remaining branches for that
-# walk are abandoned (some long-range connections through that yard may be
-# missed) rather than letting it run unbounded. Tune down if a build still
-# hangs, tune up if the report below shows many capped walks losing real
-# connectivity you care about.
-#
-# Live data point from a real India run: with this at 20000, 80% of the
-# first 2000 stations processed hit the cap. CORRECTION to an earlier version
-# of this comment: hitting the cap does NOT mean those walks were "already
-# as complete as we're willing to make it" -- the branch search below was a
-# depth-first stack (LIFO pop), so every additional expansion inside the
-# budget is a genuine chance to reach a station the search hasn't found yet,
-# and a DFS order can burn the entire budget going deep down one arbitrary
-# branch while other, closer branches from the same junction sit unexplored
-# on the stack. Dropping this straight from 20000 -> 2000 therefore didn't
-# just cut wasted work, it measurably cut real edges and made the graph MORE
-# fragmented (confirmed by validate_network.py failing afterward). Two
-# changes together fix this: (1) the search below is now breadth-first
-# (deque + popleft instead of list + pop), so within a fixed budget it
-# explores all near branches before any far one, which finds far more of
-# the reachable stations per expansion than DFS did; (2) the cap is raised
-# to 5000 as a hedge on top of that efficiency gain. Re-tune based on the
-# `capped walks` count printed during the walk and whether validate_network
-# passes -- if it's still fragmented, raise this further before assuming
-# something else is broken.
-MAX_BRANCH_EXPANSIONS = 200000  # raised 2026-08-30: walk is now linear per-station (see walk loop), not exponential
+# --- Track selection -------------------------------------------------------
+ALLOWED_RAILWAY = {'rail', 'narrow_gauge', 'light_rail'}
+SERVICE_TRACK = {'siding', 'yard', 'spur', 'crossover', 'safety_siding', 'sand_drag', 'traverser'}
 
 
-def haversine(a, b):
-    lon1, lat1 = a; lon2, lat2 = b; r = 6371.0088
-    p1, p2 = math.radians(lat1), math.radians(lat2); dp = math.radians(lat2 - lat1); dl = math.radians(lon2 - lon1)
-    h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-    return 2 * r * math.asin(math.sqrt(h))
+def is_freight_corridor(tags):
+    """Dedicated Freight Corridor (DFCCIL) track: passenger services never run on it."""
+    name = (tags.get('name') or '').lower()
+    return ('dedicated freight corridor' in name or name in ('wdfc', 'edfc')
+            or 'dfccil' in (tags.get('operator') or '').lower() or tags.get('usage') == 'freight')
+
+# --- Gap repair --------------------------------------------------------------
+HEADING_LOOKBACK_M = 30.0   # how far back along a dangling track its heading is measured
+SNAP_TINY_M = 3.0           # ends this close to another track are always joined
+SNAP_M = 40.0               # pass (a): max near-miss gap between separate pieces
+SNAP_SAME_PIECE_M = 15.0    # pass (a): ...and inside an already-connected piece (avoids false yard shortcuts)
+SNAP_MAX_ANGLE_DEG = 60.0   # pass (a): gap must continue the track's heading within this
+BRIDGE_M = 3000.0           # pass (b): max gap bridged between separate pieces
+BRIDGE_MAX_ANGLE_DEG = 30.0
+BRIDGE_SHORT_M = 250.0      # pass (b): below this gap length the angle limit relaxes to...
+BRIDGE_SHORT_ANGLE_DEG = 45.0
+BRIDGE_LONG_M = 1000.0      # pass (b): one-sided bridges longer than this must be nearly straight...
+BRIDGE_LONG_ANGLE_DEG = 15.0
+MUTUAL_BRIDGE_M = 1500.0    # pass (b): facing end-to-end breaks between separate pieces
+MUTUAL_SAME_PIECE_M = 600.0  # ...and inside one piece, so a broken line is closed instead of detouring
+MUTUAL_ANGLE_DEG = 25.0
+JOIN_PIECE_MIN_KM = 3.0     # pass (c): a piece with at least this much track that is still cut off...
+JOIN_PIECE_M = 5000.0       # ...is joined to the main network by its best-aligned gap up to this long
+JOIN_PIECE_ANGLE_DEG = 35.0
+SMALL_COMPONENT_STATIONS = 10  # isolated station groups smaller than this with no IR zone tag are dropped
+
+# --- Stations ----------------------------------------------------------------
+STATION_MAX_M = 600.0       # a station further than this from any track is not on the mapped network
+CORRIDOR_NEAR_M = 40.0      # attach to every track within (nearest distance + CORRIDOR_NEAR_M)...
+CORRIDOR_M = 100.0          # ...and to parallel tracks up to (nearest + CORRIDOR_M) no other station is closer to
+CORRIDOR_PARALLEL_DEG = 30.0
+LAYER_TOLERANCE_M = 15.0    # tracks on another layer (bridge/flyover) only if this close
+MAX_PORTS = 16
+DUPLICATE_STATION_M = 1200.0
+NON_IR_STATION = {'subway', 'monorail', 'light_rail', 'metro', 'tram', 'funicular', 'miniature'}
+# The extract reaches a few km over the borders. Foreign stations still act as
+# walls in the station walk (so no Indian edge is routed through Bangladesh or
+# Pakistan) and are then removed, cutting the network cleanly at the border.
+FOREIGN_OPERATOR = re.compile(r'bangladesh|বাংলাদেশ|pakistan|nepal', re.I)
+FOREIGN_SCRIPT = re.compile('[ঀ-৿؀-ۿ]')  # Bengali / Arabic script
+
+# --- Station graph -------------------------------------------------------------
+MAX_EDGE_KM = 400.0
+MIN_EDGE_KM = 0.05          # shorter edges are kept, with their length clamped to this
+FREIGHT_CORRIDOR_COST = 4.0  # DFC track costs this much more in the station walk, so where it runs
+                             # beside the main line the main-line path between two stations wins
+SIMPLIFY_DEG = 0.00004      # ~4 m Douglas-Peucker tolerance for stored geometry
+
+M_PER_DEG_LAT = 111132.0
+R_EARTH_M = 6371008.8
+TAG_RE = re.compile(r'"([^"]*)"=>"([^"]*)"')
 
 
-def geom_length_km(coords):
-    return sum(haversine(a, b) for a, b in zip(coords, coords[1:]))
+def log(msg):
+    print(f'[{time.strftime("%H:%M:%S")}] {msg}', flush=True)
 
 
-def line_parts(g):
-    if g.geom_type == 'LineString':
-        yield g
-    elif g.geom_type == 'MultiLineString':
-        yield from g.geoms
+def load_geojson(path: Path):
+    candidates = [path] if path.suffix == '.gz' else [path, path.with_name(path.name + '.gz')]
+    for p in candidates:
+        if p.exists():
+            opener = gzip.open if p.suffix == '.gz' else open
+            with opener(p, 'rt', encoding='utf-8') as fh:
+                return json.load(fh)
+    raise FileNotFoundError(f'Missing input: {path} (or {path.name}.gz)')
 
 
-def snap_line(g):
-    return LineString([(round(x * GRID) / GRID, round(y * GRID) / GRID) for x, y in g.coords])
+def parse_tags(props):
+    tags = dict(TAG_RE.findall(props.get('other_tags') or ''))
+    for k, v in props.items():
+        if k != 'other_tags' and v not in (None, ''):
+            tags.setdefault(k, v)
+    return tags
 
 
-def key_xy(x, y):
-    return (round(x * GRID), round(y * GRID))
+def haversine_m(ax, ay, bx, by):
+    lat1, lat2 = np.radians(ay), np.radians(by)
+    h = np.sin((lat2 - lat1) / 2) ** 2 + np.cos(lat1) * np.cos(lat2) * np.sin(np.radians(bx - ax) / 2) ** 2
+    return 2 * R_EARTH_M * np.arcsin(np.sqrt(np.minimum(h, 1.0)))
+
+
+def project(px, py, ax, ay, bx, by):
+    """Closest point on segments AB to points P, in a local metric frame
+    centred on P. Returns (t along AB, dx_m, dy_m from P to it, distance_m)."""
+    kx = 111320.0 * np.cos(np.radians(py))
+    ux, uy = (ax - px) * kx, (ay - py) * M_PER_DEG_LAT
+    vx, vy = (bx - px) * kx, (by - py) * M_PER_DEG_LAT
+    dx, dy = vx - ux, vy - uy
+    l2 = dx * dx + dy * dy
+    t = np.where(l2 > 0, -(ux * dx + uy * dy) / np.where(l2 > 0, l2, 1.0), 0.0)
+    t = np.clip(t, 0.0, 1.0)
+    cx, cy = ux + t * dx, uy + t * dy
+    return t, cx, cy, np.hypot(cx, cy)
+
+
+def deg_radius(metres):
+    # Longitude degrees shrink with latitude; India's rail network stays below
+    # ~35.5 N, so this is a safe over-estimate for the spatial-index query.
+    return metres / (111320.0 * math.cos(math.radians(36.0)))
+
+
+class TrackGraph:
+    """Undirected segment graph over track vertices, with splitting support."""
+
+    def __init__(self, xy, seg_a, seg_b, seg_way, way_tags):
+        self.xy = [xy]                 # list of (k,2) arrays; concatenated lazily
+        self.n = len(xy)
+        self.seg_a, self.seg_b, self.seg_way = seg_a, seg_b, seg_way
+        self.way_tags = way_tags
+        self._xy_cache = None
+
+    # nodes ---------------------------------------------------------------------
+    @property
+    def coords(self):
+        if self._xy_cache is None or len(self._xy_cache) != self.n:
+            self._xy_cache = np.concatenate(self.xy) if len(self.xy) > 1 else self.xy[0]
+            self.xy = [self._xy_cache]
+        return self._xy_cache
+
+    def add_nodes(self, pts):
+        pts = np.asarray(pts, dtype=np.float64).reshape(-1, 2)
+        first = self.n
+        self.xy.append(pts)
+        self.n += len(pts)
+        return np.arange(first, self.n)
+
+    # segments ----------------------------------------------------------------
+    def apply(self, splits, links):
+        """splits: {segment: [(t, node), ...]}; links: [(a, b, way_code)]."""
+        keep = np.ones(len(self.seg_a), dtype=bool)
+        na, nb, nw = [], [], []
+        for j, pts in splits.items():
+            keep[j] = False
+            chain = [int(self.seg_a[j])] + [n for _, n in sorted(pts)] + [int(self.seg_b[j])]
+            w = int(self.seg_way[j])
+            for u, v in zip(chain, chain[1:]):
+                if u != v:
+                    na.append(u); nb.append(v); nw.append(w)
+        for a, b, w in links:
+            if a != b:
+                na.append(a); nb.append(b); nw.append(w)
+        self.seg_a = np.concatenate([self.seg_a[keep], np.asarray(na, dtype=np.int64)])
+        self.seg_b = np.concatenate([self.seg_b[keep], np.asarray(nb, dtype=np.int64)])
+        self.seg_way = np.concatenate([self.seg_way[keep], np.asarray(nw, dtype=np.int64)])
+        self.dedupe()
+
+    def dedupe(self):
+        lo = np.minimum(self.seg_a, self.seg_b); hi = np.maximum(self.seg_a, self.seg_b)
+        ok = lo != hi
+        key = lo.astype(np.int64) * (self.n + 1) + hi
+        _, first = np.unique(np.where(ok, key, -1), return_index=True)
+        first = first[ok[first]]
+        first.sort()
+        self.seg_a, self.seg_b, self.seg_way = self.seg_a[first], self.seg_b[first], self.seg_way[first]
+
+    def degree(self):
+        return np.bincount(np.concatenate([self.seg_a, self.seg_b]), minlength=self.n)
+
+    def csr(self):
+        m = len(self.seg_a)
+        src = np.concatenate([self.seg_a, self.seg_b])
+        dst = np.concatenate([self.seg_b, self.seg_a])
+        sid = np.concatenate([np.arange(m), np.arange(m)])
+        order = np.argsort(src, kind='stable')
+        indptr = np.zeros(self.n + 1, dtype=np.int64)
+        indptr[1:] = np.cumsum(np.bincount(src, minlength=self.n))
+        return indptr.tolist(), dst[order].tolist(), sid[order].tolist()
+
+    def components(self):
+        ip, ds, _ = self.csr()
+        comp = [-1] * self.n
+        c = 0
+        for s in range(self.n):
+            if comp[s] != -1 or ip[s] == ip[s + 1]:
+                continue
+            comp[s] = c
+            stack = [s]
+            while stack:
+                u = stack.pop()
+                for k in range(ip[u], ip[u + 1]):
+                    v = ds[k]
+                    if comp[v] == -1:
+                        comp[v] = c
+                        stack.append(v)
+            c += 1
+        return np.asarray(comp, dtype=np.int64), c
+
+    def segment_geoms(self, idx=None):
+        xy = self.coords
+        a = self.seg_a if idx is None else self.seg_a[idx]
+        b = self.seg_b if idx is None else self.seg_b[idx]
+        return shapely.linestrings(np.stack([xy[a], xy[b]], axis=1))
+
+    def lengths_m(self):
+        xy = self.coords
+        return haversine_m(xy[self.seg_a, 0], xy[self.seg_a, 1], xy[self.seg_b, 0], xy[self.seg_b, 1])
+
+
+class SplitRegistry:
+    """Collects insertion points on segments, reusing nodes for repeat hits."""
+
+    def __init__(self, g: TrackGraph, seg_len_m):
+        self.g, self.len_m = g, seg_len_m
+        self.splits = defaultdict(list)
+        self.pending = []
+
+    def node_at(self, j, t, lon, lat, merge_m=0.5):
+        j = int(j)
+        if t * self.len_m[j] <= merge_m:
+            return int(self.g.seg_a[j])
+        if (1.0 - t) * self.len_m[j] <= merge_m:
+            return int(self.g.seg_b[j])
+        for tt, node in self.splits[j]:
+            if abs(tt - t) * self.len_m[j] <= merge_m:
+                return node
+        node = int(self.g.add_nodes([[lon, lat]])[0])
+        self.splits[j].append((t, node))
+        return node
+
+
+def heading_vectors(g: TrackGraph, nodes, ip, ds):
+    """Unit heading (local metres) of each dangling node: direction the track
+    was travelling when it ended. Also returns the set of nodes walked, which
+    must not be used as snap targets for that end."""
+    xy = g.coords
+    heads, walked = [], []
+    for d in nodes:
+        seen = [d]
+        prev, cur, run = -1, int(d), 0.0
+        while True:
+            nxt = [ds[k] for k in range(ip[cur], ip[cur + 1]) if ds[k] != prev]
+            if not nxt or (prev != -1 and ip[cur + 1] - ip[cur] != 2):
+                break
+            nx = nxt[0]
+            run += float(haversine_m(xy[cur, 0], xy[cur, 1], xy[nx, 0], xy[nx, 1]))
+            prev, cur = cur, nx
+            seen.append(cur)
+            if run >= HEADING_LOOKBACK_M:
+                break
+        kx = 111320.0 * math.cos(math.radians(xy[d, 1]))
+        hx = (xy[d, 0] - xy[cur, 0]) * kx
+        hy = (xy[d, 1] - xy[cur, 1]) * M_PER_DEG_LAT
+        n = math.hypot(hx, hy)
+        heads.append((hx / n, hy / n) if n > 1e-9 else (0.0, 0.0))
+        walked.append(seen)
+    return np.asarray(heads, dtype=np.float64).reshape(-1, 2), walked
+
+
+def candidate_pairs(g: TrackGraph, nodes, radius_m, seg_subset=None):
+    seg_idx = np.arange(len(g.seg_a)) if seg_subset is None else np.asarray(seg_subset)
+    tree = STRtree(g.segment_geoms(seg_idx))
+    pts = shapely.points(g.coords[nodes])
+    pi, sj = tree.query(pts, predicate='dwithin', distance=deg_radius(radius_m))
+    return pi, seg_idx[sj]
+
+
+def measure(g, nodes, pi, sj):
+    xy = g.coords
+    p = xy[nodes[pi]]
+    a = xy[g.seg_a[sj]]
+    b = xy[g.seg_b[sj]]
+    return project(p[:, 0], p[:, 1], a[:, 0], a[:, 1], b[:, 0], b[:, 1])
+
+
+def snap_pass(g: TrackGraph, report, qa):
+    """Pass (a): join dangling ends that stop just short of another track."""
+    comp, _ = g.components()
+    ip, ds, _ = g.csr()
+    deg = np.diff(np.asarray(ip))
+    dang = np.nonzero(deg == 1)[0]
+    heads, walked = heading_vectors(g, dang, ip, ds)
+    pi, sj = candidate_pairs(g, dang, SNAP_M)
+    t, cx, cy, dist = measure(g, dang, pi, sj)
+    own = np.zeros(len(pi), dtype=bool)
+    walked_sets = [set(w) for w in walked]
+    sa, sb = g.seg_a[sj], g.seg_b[sj]
+    for k in range(len(pi)):
+        w = walked_sets[pi[k]]
+        own[k] = sa[k] in w or sb[k] in w
+    with np.errstate(invalid='ignore', divide='ignore'):
+        cosang = (cx * heads[pi, 0] + cy * heads[pi, 1]) / dist
+    max_gap = np.where(comp[sa] == comp[dang[pi]], SNAP_SAME_PIECE_M, SNAP_M)
+    ok = ~own & ((dist <= SNAP_TINY_M) | ((dist <= max_gap) & (cosang >= math.cos(math.radians(SNAP_MAX_ANGLE_DEG)))))
+    pi, sj, t, cx, cy, dist = pi[ok], sj[ok], t[ok], cx[ok], cy[ok], dist[ok]
+    order = np.lexsort((dist, pi))
+    first = order[np.r_[True, pi[order][1:] != pi[order][:-1]]] if len(order) else order
+    reg = SplitRegistry(g, g.lengths_m())
+    links = []
+    xy = g.coords
+    for k in first:
+        d = int(dang[pi[k]])
+        px, py = xy[d]
+        kx = 111320.0 * math.cos(math.radians(py))
+        lon, lat = px + cx[k] / kx, py + cy[k] / M_PER_DEG_LAT
+        tgt = reg.node_at(sj[k], t[k], lon, lat)
+        if tgt != d:
+            links.append((d, tgt, -1))
+            qa.append(('snap', float(dist[k]), [[px, py], [lon, lat]]))
+    g.apply(reg.splits, links)
+    report['dangling_ends_before_repair'] = int(len(dang))
+    report['near_miss_snaps'] = len(links)
+
+
+def bridge_pass(g: TrackGraph, report, qa):
+    """Pass (b): close real gaps between pieces of network."""
+    comp, ncomp = g.components()
+    sizes = np.bincount(comp[comp >= 0], minlength=ncomp)
+    main = int(np.argmax(sizes))
+    ip, ds, _ = g.csr()
+    deg = np.diff(np.asarray(ip))
+    dang = np.nonzero(deg == 1)[0]
+    heads, _ = heading_vectors(g, dang, ip, ds)
+    seg_comp = comp[g.seg_a]
+    xy = g.coords
+    lim_mid = math.cos(math.radians(BRIDGE_MAX_ANGLE_DEG))
+    lim_short = math.cos(math.radians(BRIDGE_SHORT_ANGLE_DEG))
+    lim_long = math.cos(math.radians(BRIDGE_LONG_ANGLE_DEG))
+
+    def cross_candidates(end_idx, seg_subset):
+        """Best target per (dangling end, other piece) inside the end's forward cone."""
+        if not len(end_idx) or not len(seg_subset):
+            return []
+        tree = STRtree(g.segment_geoms(seg_subset))
+        found = []
+        for s0 in range(0, len(end_idx), 512):
+            chunk = end_idx[s0:s0 + 512]
+            pi, sj = tree.query(shapely.points(xy[dang[chunk]]), predicate='dwithin', distance=deg_radius(BRIDGE_M))
+            pi, sj = chunk[pi], seg_subset[sj]
+            other = seg_comp[sj] != comp[dang[pi]]
+            pi, sj = pi[other], sj[other]
+            t, cx, cy, dist = measure(g, dang, pi, sj)
+            with np.errstate(invalid='ignore', divide='ignore'):
+                cosang = (cx * heads[pi, 0] + cy * heads[pi, 1]) / dist
+            need = np.where(dist <= BRIDGE_SHORT_M, lim_short, np.where(dist <= BRIDGE_LONG_M, lim_mid, lim_long))
+            ok = (dist > 0) & (dist <= BRIDGE_M) & (cosang >= need)
+            pi, sj, t, cx, cy, dist = pi[ok], sj[ok], t[ok], cx[ok], cy[ok], dist[ok]
+            if not len(pi):
+                continue
+            order = np.lexsort((dist, seg_comp[sj], pi))
+            grp = np.r_[True, (pi[order][1:] != pi[order][:-1]) | (seg_comp[sj][order][1:] != seg_comp[sj][order][:-1])]
+            for k in order[grp]:
+                found.append((float(dist[k]), 'cross', int(pi[k]), int(sj[k]), float(t[k]), float(cx[k]), float(cy[k])))
+        return found
+
+    # Every dangling end outside the main network against all track; the main
+    # network's own ends only need checking against the other pieces.
+    in_main = comp[dang] == main
+    cands = cross_candidates(np.nonzero(~in_main)[0], np.arange(len(g.seg_a)))
+    cands += cross_candidates(np.nonzero(in_main)[0], np.nonzero(seg_comp != main)[0])
+
+    # Facing end-to-end breaks: two dangling ends pointing at each other.
+    pts = shapely.points(xy[dang])
+    tree = STRtree(pts)
+    lim_m = math.cos(math.radians(MUTUAL_ANGLE_DEG))
+    for s0 in range(0, len(dang), 4096):
+        qi, qj = tree.query(pts[s0:s0 + 4096], predicate='dwithin', distance=deg_radius(MUTUAL_BRIDGE_M))
+        qi = qi + s0
+        keep = qi < qj
+        qi, qj = qi[keep], qj[keep]
+        a, b = dang[qi], dang[qj]
+        kx = 111320.0 * np.cos(np.radians(xy[a, 1]))
+        vx = (xy[b, 0] - xy[a, 0]) * kx
+        vy = (xy[b, 1] - xy[a, 1]) * M_PER_DEG_LAT
+        dd = np.hypot(vx, vy)
+        with np.errstate(invalid='ignore', divide='ignore'):
+            ca = (vx * heads[qi, 0] + vy * heads[qi, 1]) / dd
+            cb = (-vx * heads[qj, 0] - vy * heads[qj, 1]) / dd
+        same = comp[a] == comp[b]
+        ok = (dd > 0) & (ca >= lim_m) & (cb >= lim_m) & (dd <= np.where(same, MUTUAL_SAME_PIECE_M, MUTUAL_BRIDGE_M))
+        for k in np.nonzero(ok)[0]:
+            cands.append((float(dd[k]) * 0.5, 'mutual', int(qi[k]), int(qj[k]), 0.0, float(vx[k]), float(vy[k])))
+    cands.sort(key=lambda c: c[0])
+
+    parent = list(range(ncomp))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    reg = SplitRegistry(g, g.lengths_m())
+    links, used_ends = [], set()
+    n_cross = n_mutual = 0
+    lengths = []
+    for score, kind, i, j, tt, vx, vy in cands:
+        d = int(dang[i])
+        if d in used_ends:
+            continue
+        if kind == 'mutual':
+            e = int(dang[j])
+            if e in used_ends:
+                continue
+            ra, rb = find(int(comp[d])), find(int(comp[e]))
+            if ra == rb and score * 2 > MUTUAL_SAME_PIECE_M:
+                continue  # already joined another way and the break is too long to be sure
+            parent[ra] = rb
+            links.append((d, e, -2)); used_ends |= {d, e}
+            n_mutual += 1
+            lengths.append(score * 2)
+            qa.append(('bridge', score * 2, [xy[d].tolist(), xy[e].tolist()]))
+            continue
+        ra, rb = find(int(comp[d])), find(int(seg_comp[j]))
+        if ra == rb:
+            continue
+        parent[ra] = rb
+        px, py = xy[d]
+        kx = 111320.0 * math.cos(math.radians(py))
+        lon, lat = px + vx / kx, py + vy / M_PER_DEG_LAT
+        tgt = reg.node_at(j, tt, lon, lat)
+        links.append((d, tgt, -2)); used_ends.add(d)
+        n_cross += 1
+        lengths.append(score)
+        qa.append(('bridge', score, [[px, py], [lon, lat]]))
+    g.apply(reg.splits, links)
+    lengths.sort()
+    report['gap_bridges'] = {
+        'between_pieces': n_cross, 'facing_breaks': n_mutual,
+        'length_m_percentiles': {p: round(lengths[min(len(lengths) - 1, int(len(lengths) * p / 100))], 1)
+                                 for p in (50, 90, 99)} if lengths else {},
+        'longest_m': round(lengths[-1], 1) if lengths else 0,
+    }
+
+
+def join_pieces_pass(g: TrackGraph, report, qa):
+    """Pass (c): last resort for substantial pieces still cut off from the main
+    network (typically a line whose connecting section is missing from OSM,
+    e.g. during gauge conversion). One link per piece: the shortest gap from a
+    dangling end that points at the main network, or from a main-network end
+    that points at the piece. Every join is listed in the build report."""
+    comp, ncomp = g.components()
+    if ncomp <= 1:
+        report['piece_joins'] = []
+        return
+    seg_len = g.lengths_m()
+    seg_comp = comp[g.seg_a]
+    piece_km = np.bincount(seg_comp, weights=seg_len, minlength=ncomp) / 1000.0
+    main = int(np.argmax(piece_km))
+    ip, ds, _ = g.csr()
+    deg = np.diff(np.asarray(ip))
+    dang = np.nonzero(deg == 1)[0]
+    heads, _ = heading_vectors(g, dang, ip, ds)
+    xy = g.coords
+    lim = math.cos(math.radians(JOIN_PIECE_ANGLE_DEG))
+    big = {c for c in range(ncomp) if c != main and piece_km[c] >= JOIN_PIECE_MIN_KM}
+    best = {}
+
+    def consider(end_idx, seg_subset, piece_of):
+        if not len(end_idx) or not len(seg_subset):
+            return
+        tree = STRtree(g.segment_geoms(seg_subset))
+        pi, sj = tree.query(shapely.points(xy[dang[end_idx]]), predicate='dwithin', distance=deg_radius(JOIN_PIECE_M))
+        pi, sj = end_idx[pi], seg_subset[sj]
+        t, cx, cy, dist = measure(g, dang, pi, sj)
+        with np.errstate(invalid='ignore', divide='ignore'):
+            cosang = (cx * heads[pi, 0] + cy * heads[pi, 1]) / dist
+        for k in np.nonzero((dist > 0) & (dist <= JOIN_PIECE_M) & (cosang >= lim))[0]:
+            c = piece_of(int(pi[k]), int(sj[k]))
+            if c in big and (c not in best or dist[k] < best[c][0]):
+                best[c] = (float(dist[k]), int(pi[k]), int(sj[k]), float(t[k]), float(cx[k]), float(cy[k]))
+
+    ends_in_big = np.nonzero(np.isin(comp[dang], list(big)))[0]
+    consider(ends_in_big, np.nonzero(seg_comp == main)[0], lambda i, j: int(comp[dang[i]]))
+    ends_in_main = np.nonzero(comp[dang] == main)[0]
+    consider(ends_in_main, np.nonzero(np.isin(seg_comp, list(big)))[0], lambda i, j: int(seg_comp[j]))
+
+    reg = SplitRegistry(g, seg_len)
+    links, joins = [], []
+    for c, (dist, i, j, t, cx, cy) in sorted(best.items(), key=lambda kv: kv[1][0]):
+        d = int(dang[i])
+        px, py = xy[d]
+        kx = 111320.0 * math.cos(math.radians(py))
+        lon, lat = px + cx / kx, py + cy / M_PER_DEG_LAT
+        links.append((d, reg.node_at(j, t, lon, lat), -2))
+        qa.append(('join_piece', dist, [[px, py], [lon, lat]]))
+        joins.append({'piece_track_km': round(float(piece_km[c]), 1), 'gap_m': round(dist),
+                      'from': [round(py, 5), round(px, 5)], 'to': [round(lat, 5), round(lon, 5)]})
+    g.apply(reg.splits, links)
+    report['piece_joins'] = joins
+
+
+def norm_name(name):
+    n = name.lower()
+    n = re.sub(r'\b(junction|jn|jct|halt|railway station|station|rs)\b', ' ', n)
+    return re.sub(r'[^a-z0-9]+', '', n)
 
 
 def kind_for(name):
     n = name.lower()
-    # "Junction" is a generic Indian Railways naming convention meaning two
-    # lines physically meet there -- it is NOT a signal of operational
-    # importance, and at national scale most stations legitimately have it
-    # in the name. Classifying all of them as 'hub' worked by accident at
-    # Maharashtra scale (few enough real matches to look like "major
-    # stations") but explodes nationally: 1000+ stations get tagged hub,
-    # which floods the always-labelled-at-overview-zoom UI tier with
-    # overlapping text for ordinary junctions, not just major cities.
-    # 'central' and 'cant'(onment) are ambiguous for the same reason but
-    # far rarer, so left as-is; terminals/termini are folded in here too
-    # since those genuinely tend to be a city's principal station.
     if any(x in n for x in ('central', 'cant', 'terminal', 'terminus', 'cst', 'csmt')):
         return 'hub'
     if any(x in n for x in ('junction', ' jn', 'jn ')):
@@ -141,444 +576,449 @@ def platforms_for(name):
     n = name.lower()
     if any(x in n for x in ('junction', ' jn', 'jn ', 'central', 'terminal', 'cant')):
         return 4
-    if 'halt' in n:
-        return 1
-    return 2
+    return 1 if 'halt' in n else 2
 
 
-def station_features(raw):
-    """Keyed on osm_id (always present, always unique in this extract) --
-    ref/code is carried through only as a display label."""
-    out = []
+def select_stations(raw, report):
+    excluded = Counter()
+    rows = []
     for f in raw.get('features', []):
+        g = f.get('geometry') or {}
+        if g.get('type') != 'Point':
+            continue
         p = f.get('properties') or {}
-        g = f.get('geometry')
-        if not g or g.get('type') != 'Point':
-            continue
+        t = parse_tags(p)
         osm_id = str(p.get('osm_id') or '').strip()
-        if not osm_id:
+        name = (t.get('name') or t.get('ref') or '').strip()
+        if not osm_id or not name:
+            excluded['no id or name'] += 1
             continue
-        ref = (p.get('ref') or '').strip()
-        name = (p.get('name') or ref or f'Station {osm_id}').strip()
-        code = f'IN{osm_id}'
-        out.append((code, name, tuple(g['coordinates'][:2]), p))
+        if t.get('railway') not in ('station', 'halt'):
+            excluded['not a station/halt'] += 1
+            continue
+        network = (t.get('network') or '').lower()
+        if (t.get('station', '').lower() in NON_IR_STATION or t.get('subway') == 'yes' or t.get('monorail') == 'yes'
+                or t.get('light_rail') == 'yes' or 'metro' in network or 'monorail' in network):
+            excluded['metro / monorail / light rail'] += 1
+            continue
+        if t.get('construction') or t.get('disused') == 'yes' or t.get('train') == 'no':
+            excluded['under construction / disused'] += 1
+            continue
+        foreign = bool(FOREIGN_OPERATOR.search(f"{t.get('operator', '')} {t.get('network', '')} {name}")
+                       or (FOREIGN_SCRIPT.search(name) and not re.search('[A-Za-z]', name)))
+        rows.append({'osm_id': osm_id, 'name': name, 'ref': (t.get('ref') or '').strip(),
+                     'zone': (t.get('operator') or '').strip(), 'lon': float(g['coordinates'][0]),
+                     'lat': float(g['coordinates'][1]), 'is_station': t.get('railway') == 'station',
+                     'foreign': foreign})
+    # Merge duplicate nodes of the same station.
+    by_name = defaultdict(list)
+    for r in rows:
+        by_name[norm_name(r['name']) or r['osm_id']].append(r)
+    merged = []
+    dup = 0
+    for group in by_name.values():
+        group.sort(key=lambda r: (not r['is_station'], r['ref'] == '', int(r['osm_id'])))
+        clusters = []
+        for r in group:
+            for c in clusters:
+                if haversine_m(c[0]['lon'], c[0]['lat'], r['lon'], r['lat']) <= DUPLICATE_STATION_M:
+                    c.append(r)
+                    break
+            else:
+                clusters.append([r])
+        for c in clusters:
+            rep = dict(c[0])
+            if not rep['ref']:
+                rep['ref'] = next((x['ref'] for x in c if x['ref']), '')
+            dup += len(c) - 1
+            merged.append(rep)
+    report['stations'] = {'source_records': len(raw.get('features', [])), 'excluded': dict(excluded),
+                          'duplicate_nodes_merged': dup, 'candidates': len(merged),
+                          'foreign_border_stations': sum(1 for r in merged if r['foreign'])}
+    return merged
+
+
+def attach_stations(g: TrackGraph, stations, report):
+    xy = g.coords
+    pts = np.array([[s['lon'], s['lat']] for s in stations], dtype=np.float64)
+    tree = STRtree(g.segment_geoms())
+    pi, sj = tree.query(shapely.points(pts), predicate='dwithin', distance=deg_radius(STATION_MAX_M))
+    a, b = xy[g.seg_a[sj]], xy[g.seg_b[sj]]
+    t, cx, cy, dist = project(pts[pi, 0], pts[pi, 1], a[:, 0], a[:, 1], b[:, 0], b[:, 1])
+    ok = dist <= STATION_MAX_M
+    pi, sj, t, cx, cy, dist = pi[ok], sj[ok], t[ok], cx[ok], cy[ok], dist[ok]
+    layer = np.array([_layer(g.way_tags[w]) if w >= 0 else 0 for w in g.seg_way.tolist()], dtype=np.int64)
+    # Unit direction of each candidate segment (local metres), for the parallel-track test.
+    a, b = xy[g.seg_a[sj]], xy[g.seg_b[sj]]
+    kx = 111320.0 * np.cos(np.radians(pts[pi, 1]))
+    sdx, sdy = (b[:, 0] - a[:, 0]) * kx, (b[:, 1] - a[:, 1]) * M_PER_DEG_LAT
+    sn = np.hypot(sdx, sdy)
+    sdx, sdy = np.where(sn > 0, sdx / np.where(sn > 0, sn, 1), 0), np.where(sn > 0, sdy / np.where(sn > 0, sn, 1), 0)
+    # Distance from each segment to the closest station: a far track is only
+    # taken if no other station is (meaningfully) closer to it.
+    seg_best = np.full(len(g.seg_a), np.inf)
+    np.minimum.at(seg_best, sj, dist)
+    cos_par = math.cos(math.radians(CORRIDOR_PARALLEL_DEG))
+    by_station = defaultdict(list)
+    for k in np.argsort(dist, kind='stable'):
+        by_station[int(pi[k])].append(k)
+    reg = SplitRegistry(g, g.lengths_m())
+    owner = {}
+    ports = defaultdict(list)
+    port_dist = {}
+    for si, ks in by_station.items():
+        k0 = ks[0]
+        d0 = dist[k0]
+        lay0 = layer[sj[k0]]
+        per_way = set()
+        chosen = 0
+        for k in ks:
+            if dist[k] > d0 + CORRIDOR_M or chosen >= MAX_PORTS:
+                break
+            if layer[sj[k]] != lay0 and dist[k] > d0 + LAYER_TOLERANCE_M:
+                continue
+            if dist[k] > d0 + CORRIDOR_NEAR_M:
+                parallel = abs(sdx[k] * sdx[k0] + sdy[k] * sdy[k0]) >= cos_par
+                if not parallel or dist[k] > seg_best[sj[k]] + LAYER_TOLERANCE_M:
+                    continue
+            w = int(g.seg_way[sj[k]])
+            if w >= 0 and w in per_way:
+                continue
+            per_way.add(w)
+            px, py = pts[si]
+            kx = 111320.0 * math.cos(math.radians(py))
+            node = reg.node_at(sj[k], t[k], px + cx[k] / kx, py + cy[k] / M_PER_DEG_LAT, merge_m=1.0)
+            prev = owner.get(node)
+            if prev is not None and prev != si:
+                if port_dist[(prev, node)] <= dist[k]:
+                    continue
+                ports[prev].remove(node)
+            owner[node] = si
+            port_dist[(si, node)] = float(dist[k])
+            ports[si].append(node)
+            chosen += 1
+    g.apply(reg.splits, [])
+    attached = {si: p for si, p in ports.items() if p}
+    report['stations']['attached_to_track'] = len(attached)
+    report['stations']['too_far_from_any_track'] = len(stations) - len(by_station)
+    return attached, owner
+
+
+def _layer(tags):
+    try:
+        return int(str(tags.get('layer', '0')).strip().lstrip('+'))
+    except ValueError:
+        return 0
+
+
+def compress(g: TrackGraph, junction):
+    """Collapse degree-2 chains. Returns chains [(u, v, length_m, nodes, ways)]
+    and per-node adjacency over junction nodes."""
+    ip, ds, sid = g.csr()
+    seg_len = g.lengths_m().tolist()
+    seg_way = g.seg_way.tolist()
+    used = bytearray(len(g.seg_a))
+    chains, cadj = [], defaultdict(list)
+    for u in junction:
+        for k in range(ip[u], ip[u + 1]):
+            s = sid[k]
+            if used[s]:
+                continue
+            used[s] = 1
+            nodes, ways, length = [u, ds[k]], [seg_way[s]], seg_len[s]
+            cur = ds[k]
+            while cur not in junction:
+                nxt = None
+                for kk in range(ip[cur], ip[cur + 1]):
+                    if not used[sid[kk]]:
+                        nxt = kk
+                        break
+                if nxt is None:
+                    break
+                used[sid[nxt]] = 1
+                length += seg_len[sid[nxt]]
+                ways.append(seg_way[sid[nxt]])
+                cur = ds[nxt]
+                nodes.append(cur)
+            if cur not in junction:
+                continue  # dead end without a junction: never part of a station path
+            ci = len(chains)
+            chains.append((u, cur, length, nodes, ways))
+            cadj[u].append((cur, length, ci))
+            if cur != u:
+                cadj[cur].append((u, length, ci))
+    return chains, cadj
+
+
+def station_edges(g, stations, ports, owner, way_dfc, report):
+    deg = g.degree()
+    junction = set(np.nonzero(deg != 2)[0].tolist()) | set(owner.keys())
+    junction = {u for u in junction if deg[u] > 0}
+    chains, cadj = compress(g, junction)
+    log(f'Compressed track graph: {len(junction)} junction nodes, {len(chains)} chains')
+    # Search cost: real length, with freight-corridor track made expensive.
+    cost = []
+    for _, _, length, _, cw in chains:
+        real = [w for w in cw if w >= 0]
+        dfc = bool(real) and sum(way_dfc[w] for w in real) * 2 >= len(real)
+        cost.append(length * (FREIGHT_CORRIDOR_COST if dfc else 1.0))
+    max_m = MAX_EDGE_KM * 1000.0 * FREIGHT_CORRIDOR_COST
+    best = {}
+    for n_done, (si, srcs) in enumerate(ports.items(), 1):
+        if n_done % 2000 == 0:
+            log(f'  station walks: {n_done}/{len(ports)}')
+        dist = {p: 0.0 for p in srcs}
+        prev = {}
+        heap = [(0.0, p) for p in srcs]
+        heapq.heapify(heap)
+        found = {}
+        while heap:
+            d, u = heapq.heappop(heap)
+            if d > dist.get(u, math.inf) or d > max_m:
+                continue
+            o = owner.get(u)
+            if o is not None and o != si:
+                if o not in found:
+                    found[o] = (d, u)
+                continue
+            for v, _, ci in cadj.get(u, ()):
+                nd = d + cost[ci]
+                if nd < dist.get(v, math.inf):
+                    dist[v] = nd
+                    prev[v] = (u, ci)
+                    heapq.heappush(heap, (nd, v))
+        for o, (d, u) in found.items():
+            key = (si, o) if si < o else (o, si)
+            if key in best and best[key][0] <= d:
+                continue
+            path = []
+            cur = u
+            while cur in prev:
+                p_node, ci = prev[cur]
+                path.append((ci, p_node, cur))
+                cur = p_node
+            path.reverse()
+            best[key] = (d, path, si)
+    xy = g.coords
+    out = []
+    for (a, b), (_, path, start) in best.items():
+        d = sum(chains[ci][2] for ci, _, _ in path)  # real length, not search cost
+        seq, ways = [], []
+        for ci, frm, to in path:
+            u, v, _, nodes, cw = chains[ci]
+            nodes = nodes if u == frm else nodes[::-1]
+            seq.extend(nodes if not seq else nodes[1:])
+            ways.extend(cw)
+        if not seq:
+            continue
+        coords = xy[np.asarray(seq)]
+        if start != a:
+            coords = coords[::-1]
+        out.append((a, b, d, coords, ways))
+    report['station_graph_raw_edges'] = len(out)
     return out
 
 
-def components(adj, nodes):
-    seen = set(); cs = []
-    for u in nodes:
-        if u in seen:
-            continue
-        q = [u]; seen.add(u); c = []
-        while q:
-            x = q.pop(); c.append(x)
-            for y in adj.get(x, ()):
-                if y not in seen:
-                    seen.add(y); q.append(y)
-        cs.append(c)
-    return sorted(cs, key=len, reverse=True)
-
-
-def _union_chunk(chunk):
-    return unary_union(chunk)
-
-
-def parallel_union(lines, tiles_per_worker=6):
-    """Drop-in replacement for unary_union(lines) that spreads the work
-    across every CPU core instead of running on one.
-
-    Union is associative on point-set geometry: unary_union(A + B) ==
-    unary_union([unary_union(A), unary_union(B)]) for any split of the
-    input into A and B, including recombining already-unioned pieces. So
-    splitting the input, unioning each piece independently (in parallel,
-    in separate processes), and then unioning the (much smaller) set of
-    partial results together is guaranteed to produce the exact same
-    result as one big unary_union(lines) call -- this is purely a
-    performance change, not a behavior change.
-
-    UPDATE 2026-08-30 (confirmed, don't re-litigate this): the associativity
-    concern above was a real thing to check, but it's been ruled out --
-    forcing this function to run single-threaded (bypassing tiling
-    entirely) on the full national build produced the exact same
-    largest_component_stations = 346 as the tiled parallel version. Same
-    fragmentation, same components, whether tiled or not. So GEOS's
-    floating-point behavior here is fine; tiling was never the bug. The
-    actual cause was in the separate station-to-station walk step further
-    down this file (a combinatorial branch-explosion bug, now fixed --
-    see that function's 2026-08-30 comment). Tiling is safe and back on
-    by default; see FORCE_SERIAL_UNION below only if you need to rule
-    something out again in the future, not as a standing workaround.
-
-    The split is spatial (a grid over the data's bounding box), not
-    arbitrary, which matters for the speedup: GEOS's cascaded union is
-    superlinear in fragment count, and rail fragments are geographically
-    local (a track in Kerala can never truly intersect one in Kashmir).
-    Grouping nearby fragments into the same tile means each per-tile
-    union only has to node intersections that could plausibly be real,
-    and the final merge step -- unioning across tiles -- mostly just
-    confirms distant tiles don't touch, which GEOS's internal spatial
-    index resolves cheaply via bounding-box checks rather than exact
-    geometry computation.
-    """
-    # 2026-08-30: tiled parallel union confirmed SAFE -- forcing serial
-    # (single-threaded, no tiling) on the full national build produced the
-    # identical largest_component_stations = 346 as the tiled/parallel
-    # path. The fragmentation bug was in the walk step below, not here
-    # (see that function's comment). Multi-core back on by default; set
-    # FORCE_SERIAL_UNION=1 only if you need to re-verify this someday,
-    # not as a routine setting.
-    force_serial = os.environ.get('FORCE_SERIAL_UNION') == '1'
-    n_workers = os.cpu_count() or 4
-    if force_serial or len(lines) < 5000 or n_workers <= 1:
-        if force_serial:
-            print('FORCE_SERIAL_UNION=1: skipping tiled parallel union, '
-                  'running one single-threaded unary_union(lines) call instead.')
-        return unary_union(lines)  # too small to be worth process overhead
-
-    minx = min(g.bounds[0] for g in lines); maxx = max(g.bounds[2] for g in lines)
-    miny = min(g.bounds[1] for g in lines); maxy = max(g.bounds[3] for g in lines)
-    target_tiles = max(n_workers, n_workers * tiles_per_worker)
-    aspect = (maxx - minx) / max(maxy - miny, 1e-9)
-    cols = max(1, round((target_tiles * aspect) ** 0.5))
-    rows = max(1, round(target_tiles / cols))
-    cell_w = (maxx - minx) / cols or 1.0
-    cell_h = (maxy - miny) / rows or 1.0
-
-    buckets = defaultdict(list)
-    for g in lines:
-        cx, cy = g.centroid.x, g.centroid.y
-        col = min(cols - 1, int((cx - minx) / cell_w))
-        row = min(rows - 1, int((cy - miny) / cell_h))
-        buckets[(col, row)].append(g)
-
-    chunks = list(buckets.values())
-    print(f'Parallel union: {len(lines)} fragments -> {len(chunks)} spatial '
-          f'tiles across {n_workers} worker processes')
-    with mp.Pool(processes=n_workers) as pool:
-        partials = pool.map(_union_chunk, chunks, chunksize=1)
-
-    print('Merging tile results...')
-    return unary_union(partials)
-
-
 def main():
-    if not SRC_STATIONS_IN.exists():
-        raise RuntimeError(f'Missing station file: {SRC_STATIONS_IN}')
-    if not SRC_TRACKS_IN.exists():
-        raise RuntimeError(f'Missing tracks file: {SRC_TRACKS_IN}')
+    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    ap.add_argument('--stations', type=Path, default=DATA / 'india_stations.geojson')
+    ap.add_argument('--tracks', type=Path, default=DATA / 'india_railways.geojson')
+    ap.add_argument('--out', type=Path, default=DATA / 'india_full.json')
+    args = ap.parse_args()
+    t0 = time.time()
+    report = {}
+    qa = []
 
-    stations_raw = json.load(open(SRC_STATIONS_IN, encoding='utf-8'))
-    tracks_raw = json.load(open(SRC_TRACKS_IN, encoding='utf-8'))
-
-    seen = {}
-    for code, name, xy, p in station_features(stations_raw):
-        if code not in seen:
-            seen[code] = dict(code=code, name=name, xy=xy, props=p)
-    inside = list(seen.values())
-    print('Stations loaded:', len(inside))
-
-    raw_lines = []
-    skipped_type = 0
-    for f in tracks_raw.get('features', []):
-        g = f.get('geometry')
+    log('Loading OSM track extract...')
+    tracks = load_geojson(args.tracks)
+    way_tags, parts, skipped = [], [], Counter()
+    for f in tracks.get('features', []):
         p = f.get('properties') or {}
-        if p.get('railway') and p['railway'] not in ALLOWED_RAILWAY_VALUES:
-            skipped_type += 1
+        if p.get('railway') not in ALLOWED_RAILWAY:
+            skipped[str(p.get('railway'))] += 1
             continue
-        if not g or g.get('type') not in ('LineString', 'MultiLineString'):
+        geom = f.get('geometry') or {}
+        lines = [geom.get('coordinates')] if geom.get('type') == 'LineString' else (
+            geom.get('coordinates') if geom.get('type') == 'MultiLineString' else [])
+        tags = parse_tags(p)
+        for line in lines:
+            if line and len(line) >= 2:
+                way_tags.append(tags)
+                parts.append(np.asarray(line, dtype=np.float64)[:, :2])
+    del tracks
+    lens = np.array([len(p) for p in parts])
+    allxy = np.concatenate(parts)
+    way_of_vertex = np.repeat(np.arange(len(parts)), lens)
+    key = (np.rint((allxy[:, 0] + 180.0) * 1e7).astype(np.int64) * 2_000_000_000
+           + np.rint((allxy[:, 1] + 90.0) * 1e7).astype(np.int64))
+    uniq, first_idx, node_of = np.unique(key, return_index=True, return_inverse=True)
+    node_xy = allxy[first_idx]
+    last = np.cumsum(lens) - 1
+    is_last = np.zeros(len(allxy), dtype=bool)
+    is_last[last] = True
+    i = np.nonzero(~is_last)[0]
+    g = TrackGraph(node_xy, node_of[i].astype(np.int64), node_of[i + 1].astype(np.int64),
+                   way_of_vertex[i].astype(np.int64), way_tags)
+    g.dedupe()
+    report['tracks'] = {'osm_ways': len(parts), 'skipped_by_type': dict(skipped), 'vertices': int(len(allxy)),
+                        'nodes': int(g.n), 'segments': int(len(g.seg_a))}
+    comp, ncomp = g.components()
+    report['tracks']['pieces_before_repair'] = int(ncomp)
+    log(f'Track graph: {g.n} nodes, {len(g.seg_a)} segments, {ncomp} separate pieces')
+
+    log('Pass (a): near-miss snapping...')
+    snap_pass(g, report, qa)
+    comp, ncomp = g.components()
+    report['tracks']['pieces_after_snapping'] = int(ncomp)
+    log(f'  {report["near_miss_snaps"]} snaps -> {ncomp} pieces')
+
+    log('Pass (b): gap bridging...')
+    bridge_pass(g, report, qa)
+    log('Pass (c): joining cut-off pieces...')
+    join_pieces_pass(g, report, qa)
+    comp, ncomp = g.components()
+    sizes = np.bincount(comp[comp >= 0])
+    report['tracks']['pieces_after_bridging'] = int(ncomp)
+    report['tracks']['largest_piece_share_of_nodes'] = round(float(sizes.max() / sizes.sum()), 4)
+    log(f'  {report["gap_bridges"]} -> {ncomp} pieces, largest holds {sizes.max() / sizes.sum():.1%} of track nodes')
+
+    log('Selecting and attaching stations...')
+    stations_raw = load_geojson(args.stations)
+    stations = select_stations(stations_raw, report)
+    ports, owner = attach_stations(g, stations, report)
+    log(f'  {report["stations"]}')
+
+    log('Walking station-to-station track paths...')
+    way_dfc = [is_freight_corridor(t) for t in way_tags]
+    raw_edges = station_edges(g, stations, ports, owner, way_dfc, report)
+    # Foreign stations were walls during the walk; drop them and every edge that
+    # reaches them, so the Indian network ends at the border.
+    raw_edges = [e for e in raw_edges if not stations[e[0]]['foreign'] and not stations[e[1]]['foreign']]
+    # Small isolated groups with no Indian Railways zone tag on any station are
+    # cross-border fragments (e.g. Bangladeshi halts with English names).
+    sadj = defaultdict(set)
+    for a, b, *_ in raw_edges:
+        sadj[a].add(b); sadj[b].add(a)
+    seen, dropped = set(), []
+    for s in list(sadj):
+        if s in seen:
             continue
-        for part in line_parts(shape(g)):
-            if not part.is_empty and part.length:
-                raw_lines.append(snap_line(part))
-    if not raw_lines:
-        raise RuntimeError('No rail geometries found')
-    print('Raw rail fragments:', len(raw_lines), '(skipped by railway-type filter:', skipped_type, ')')
+        stack, grp = [s], []
+        seen.add(s)
+        while stack:
+            u = stack.pop(); grp.append(u)
+            for v in sadj[u]:
+                if v not in seen:
+                    seen.add(v); stack.append(v)
+        if len(grp) < SMALL_COMPONENT_STATIONS and not any(stations[x]['zone'] for x in grp):
+            dropped.append(grp)
+    drop = {x for grp in dropped for x in grp}
+    raw_edges = [e for e in raw_edges if e[0] not in drop]
+    report['stations']['dropped_untagged_fragments'] = [[stations[x]['name'] for x in grp] for grp in dropped]
 
-    # Node all true line intersections, while snapping near-identical vertices.
-    noded = parallel_union(raw_lines)
-    segments = [g for g in line_parts(noded) if not g.is_empty and g.length > 0]
-    print('Noded rail segments:', len(segments))
+    # Assemble output ----------------------------------------------------------
+    used = sorted({a for a, *_ in raw_edges} | {b for _, b, *_ in raw_edges})
+    xy = g.coords
+    sid_of = {}
+    out_stations = []
+    deg_count = Counter()
+    for a, b, *_ in raw_edges:
+        deg_count[a] += 1; deg_count[b] += 1
+    for si in used:
+        s = stations[si]
+        # Put the marker on the track (nearest port), not on the station building.
+        pp = min(ports[si], key=lambda n: (xy[n, 0] - s['lon']) ** 2 + (xy[n, 1] - s['lat']) ** 2)
+        sid = f"IN{s['osm_id']}"
+        sid_of[si] = sid
+        kind = kind_for(s['name'])
+        if kind == 'city' and deg_count[si] >= 3:
+            kind = 'junction'
+        out_stations.append({'id': sid, 'name': s['name'], 'x': 0.0, 'y': 0.0,
+                             'lat': round(float(xy[pp, 1]), 6), 'lng': round(float(xy[pp, 0]), 6),
+                             'kind': kind, 'platforms': platforms_for(s['name']),
+                             'ref': s['ref'], 'zone': s['zone']})
+    counts = [len(c) for *_, c, _ in raw_edges]
+    lines = shapely.linestrings(np.concatenate([c for *_, c, _ in raw_edges]),
+                                indices=np.repeat(np.arange(len(counts)), counts))
+    lines = shapely.simplify(lines, SIMPLIFY_DEG, preserve_topology=False)
+    out_edges = []
+    for (a, b, d, coords, ways), line in zip(raw_edges, lines):
+        ia, ib = sid_of[a], sid_of[b]
+        if ia > ib:
+            ia, ib = ib, ia
+            line = shapely.reverse(line)
+        geom = [[round(x, 6), round(y, 6)] for x, y in shapely.get_coordinates(line).tolist()]
+        if len(geom) < 2:
+            geom = [[out_stations[0]['lng'], out_stations[0]['lat']]] * 2
+        lanes = Counter()
+        for w in ways:
+            if w >= 0:
+                try:
+                    lanes[max(1, min(4, int(way_tags[w].get('passenger_lines', '1').split(';')[0])))] += 1
+                except ValueError:
+                    lanes[1] += 1
+        bridged = any(w == -2 for w in ways)
+        real = [w for w in ways if w >= 0]
+        freight_only = bool(real) and sum(way_dfc[w] for w in real) * 2 >= len(real)
+        out_edges.append({'id': f'IN-{ia}-{ib}', 'from_id': ia, 'to_id': ib,
+                          'length': round(max(d / 1000.0, MIN_EDGE_KM), 3),
+                          'capacity': lanes.most_common(1)[0][0] if lanes else 1,
+                          'geometry': geom, 'geometry_source': 'osm_gap_bridged' if bridged else 'osm',
+                          # max_load 0 -> the catalog applies its per-track rating
+                          # (higher for freight-only corridors).
+                          'freight_only': freight_only, 'max_load': 0.0})
 
-    # Bridge only very small endpoint gaps. This is deliberately conservative.
-    #
-    # Distance alone is NOT enough of a filter here: on a national extract,
-    # double/quadruple-tracked corridors have their up- and down-line
-    # segments broken at nearly the same physical points (stations, level
-    # crossings, km-posts), so a dangling "up" endpoint often sits within
-    # ENDPOINT_BRIDGE_KM of a "down" endpoint running parallel to it, despite
-    # there being no real physical connection there. Bridging on distance
-    # alone turns every such near-miss into a spurious rung directly across
-    # two parallel tracks -- which is what was producing ~160k bridges for
-    # ~168k segments, and is exactly the dense ladder-like mesh that made the
-    # station-to-station branch walk blow up in yards/corridors.
-    #
-    # The fix: a genuine gap continues the SAME line, so the two dangling
-    # ends should point roughly toward each other (extending the track
-    # forward). A spurious cross-link to a parallel track requires a
-    # near-sideways jump instead. We require both endpoints' outward tangent
-    # to point back toward the other within BRIDGE_MAX_ANGLE_DEG, UNLESS the
-    # gap is tiny (<BRIDGE_ALWAYS_KM), in which case it's almost certainly a
-    # digitizing/snapping artifact regardless of the (often noisy, on very
-    # short stub segments) computed tangent.
-    BRIDGE_MAX_ANGLE_DEG = 45.0
-    BRIDGE_ALWAYS_KM = 0.01  # ~10m: bridge regardless of direction below this
-
-    def endpoint_tangent(g, at_start):
-        coords = list(g.coords)
-        if len(coords) < 2:
-            return (0.0, 0.0)
-        if at_start:
-            a, b = coords[0], coords[1]
-        else:
-            a, b = coords[-1], coords[-2]
-        dx, dy = a[0] - b[0], a[1] - b[1]
-        norm = math.hypot(dx, dy)
-        return (dx / norm, dy / norm) if norm > 1e-12 else (0.0, 0.0)
-
-    def bridge_direction_ok(p, q, tp, tq):
-        ddx, ddy = q.x - p.x, q.y - p.y
-        dnorm = math.hypot(ddx, ddy)
-        if dnorm < 1e-12:
-            return True
-        ddx, ddy = ddx / dnorm, ddy / dnorm
-        thresh = math.cos(math.radians(BRIDGE_MAX_ANGLE_DEG))
-        cos_p = tp[0] * ddx + tp[1] * ddy
-        cos_q = tq[0] * (-ddx) + tq[1] * (-ddy)
-        return cos_p >= thresh and cos_q >= thresh
-
-    endpoints = []
-    for i, g in enumerate(segments):
-        endpoints += [(i, Point(g.coords[0]), endpoint_tangent(g, True)),
-                      (i, Point(g.coords[-1]), endpoint_tangent(g, False))]
-    etree = STRtree([p for _, p, _ in endpoints]); bridges = []; used = set()
-    rejected_by_direction = 0
-    for k, (i, p, tp) in enumerate(endpoints):
-        if k in used:
-            continue
-        best = None
-        for ci in etree.query(p.buffer(0.002)):
-            ci = int(ci)
-            if ci == k:
-                continue
-            j, q, tq = endpoints[ci]
-            if j == i or ci in used:
-                continue
-            d = haversine((p.x, p.y), (q.x, q.y))
-            if d > ENDPOINT_BRIDGE_KM:
-                continue
-            if d > BRIDGE_ALWAYS_KM and not bridge_direction_ok(p, q, tp, tq):
-                rejected_by_direction += 1
-                continue
-            if best is None or d < best[0]:
-                best = (d, ci, q)
-        if best:
-            _, ci, q = best; bridges.append(LineString([p, q])); used |= {k, ci}
-    if bridges:
-        print('Conservative endpoint bridges:', len(bridges),
-              '(rejected as parallel-track cross-links by direction check:', rejected_by_direction, ')')
-        noded = parallel_union(segments + bridges)
-        segments = [g for g in line_parts(noded) if not g.is_empty and g.length > 0]
-    print('Final track segments:', len(segments))
-
-    tree = STRtree(segments)
-    memberships = defaultdict(list)
-    station_segment_hits = {}
-    for si, s in enumerate(inside):
-        if si and si % 2000 == 0:
-            print(f'Matching stations to track: {si}/{len(inside)}')
-        pt = Point(s['xy']); idxs = tree.query(pt.buffer(STATION_TOL_DEG))
-        cand = []
-        for raw_idx in idxs:
-            idx = int(raw_idx); line = segments[idx]; d = line.distance(pt)
-            if d <= STATION_TOL_DEG:
-                pos = line.project(pt); pp = line.interpolate(pos); cand.append((d, idx, pos, pp))
-        if not cand:
-            # Deterministic fallback: closest source segment by distance,
-            # avoiding STRtree.nearest (return-shape has changed across
-            # shapely 2.x releases).
-            ni, line = min(enumerate(segments), key=lambda pair: pair[1].distance(pt))
-            pos = line.project(pt)
-            cand = [(line.distance(pt), ni, pos, line.interpolate(pos))]
-        cand.sort(key=lambda x: x[0]); bestd = cand[0][0]
-        bestpt = cand[0][3]
-        chosen = [c for c in cand if c[0] <= bestd + JUNCTION_ATTACH_DEG and c[3].distance(bestpt) <= JUNCTION_ATTACH_DEG]
-        chosen = chosen[:6]
-        station_segment_hits[s['code']] = chosen
-        for d, idx, pos, pp in chosen:
-            memberships[idx].append((pos, s['code']))
-
-    print(f'Station-to-track matching done ({len(inside)} stations).')
-
-    graph = defaultdict(set); geom_edges = {}
-    segment_station_nodes = defaultdict(list)
-    for idx, arr in memberships.items():
-        for pos, code in arr:
-            segment_station_nodes[idx].append((pos, code))
-
-    def add_edge(a, b, coords):
-        if a == b or len(coords) < 2:
-            return
-        k = tuple(sorted((a, b))); length = geom_length_km(coords)
-        if length < 0.02:
-            return
-        if k not in geom_edges or length > geom_edges[k][0]:
-            geom_edges[k] = (length, coords)
-        graph[a].add(b); graph[b].add(a)
-
-    for idx, line in enumerate(segments):
-        arr = sorted(segment_station_nodes.get(idx, []), key=lambda x: x[0])
-        compact = []; last = None
-        for pos, code in arr:
-            if last is not None and abs(pos - last) < 1e-9:
-                continue
-            compact.append((pos, code)); last = pos
-        cuts = [(0.0, '__track_start__'), (line.length, '__track_end__')] + compact
-        cuts.sort(key=lambda x: x[0])
-        for (p1, n1), (p2, n2) in zip(cuts, cuts[1:]):
-            a = n1 if not n1.startswith('__') else f'v:{idx}:start'
-            b = n2 if not n2.startswith('__') else f'v:{idx}:end'
-            seg = substring(line, p1, p2)
-            add_edge(a, b, [[float(x), float(y)] for x, y in seg.coords])
-
-    node_coord = {}
-    for idx, line in enumerate(segments):
-        node_coord[f'v:{idx}:start'] = key_xy(*line.coords[0]); node_coord[f'v:{idx}:end'] = key_xy(*line.coords[-1])
-    cg = defaultdict(set); ce = {}
-    for (a, b), (length, coords) in geom_edges.items():
-        aa = a if not a.startswith('v:') else 'x:' + ':'.join(map(str, node_coord[a]))
-        bb = b if not b.startswith('v:') else 'x:' + ':'.join(map(str, node_coord[b]))
-        if aa == bb:
-            continue
-        k = tuple(sorted((aa, bb)))
-        if k not in ce or length > ce[k][0]:
-            ce[k] = (length, coords)
-        cg[aa].add(bb); cg[bb].add(aa)
-    graph, geom_edges = cg, ce
-
-    station_ids = {s['code'] for s in inside}
-    station_nodes = set(station_ids)
-    out_edges = {}
-    capped_walks = 0
-    # 2026-08-30: replaced the old per-branch path-copying walk. Every branch
-    # at every junction used to carry its own copy of the visited-edge set
-    # with zero shared memoization -- fine at a single junction, but with
-    # 146k+ conservative endpoint bridges added nationally (see the printed
-    # "Conservative endpoint bridges" count above), junctions everywhere got
-    # denser and the branch count exploded combinatorially. Result: ~90% of
-    # station walks hit MAX_BRANCH_EXPANSIONS on a real national build,
-    # silently dropping real station-to-station edges and fragmenting the
-    # graph into 1000+ disconnected components -- even where the underlying
-    # OSM track geometry was genuinely continuous (verified directly: Birati
-    # <-> Bisharpara Kodalia, adjacent stations on the Sealdah-Bangaon line,
-    # touching in the raw geometry but landing in separate components).
-    # Fix: a single BFS per station with ONE shared visited-node set. This
-    # is safe -- not just faster -- because out_edges below already keeps
-    # only the longest of however many paths reach a given station pair, so
-    # enumerating every distinct route through a junction was never actually
-    # used; finding each reachable station via any one path is equivalent.
-    # Complexity drops from potentially-exponential to linear in local graph
-    # size, so MAX_BRANCH_EXPANSIONS should now only ever fire on a
-    # genuinely pathological single connected blob, not routine national
-    # density -- raised well above its old value accordingly.
-    for si, s in enumerate(station_ids):
-        if si and si % 2000 == 0:
-            print(f'Walking station-to-station edges: {si}/{len(station_ids)} '
-                  f'(edges so far: {len(out_edges)}, capped walks: {capped_walks})')
-        if s not in graph:
-            continue
-        visited_nodes = {s}
-        queue = deque()
-        for first in graph[s]:
-            k = tuple(sorted((s, first)))
-            if k not in geom_edges:
-                continue
-            visited_nodes.add(first)
-            queue.append((first, [geom_edges[k][1]]))
-        expansions = 0
-        while queue:
-            expansions += 1
-            if expansions > MAX_BRANCH_EXPANSIONS:
-                capped_walks += 1
-                break
-            cur, path = queue.popleft()
-            if cur in station_nodes:
-                coords = []
-                for part in path:
-                    if not coords:
-                        coords.extend(part)
-                    else:
-                        if coords[-1] != part[0]:
-                            coords.append(part[0])
-                        coords.extend(part[1:])
-                if cur != s:
-                    eid = f'IN-{min(s, cur)}-{max(s, cur)}'
-                    length = geom_length_km(coords)
-                    if length >= 0.05 and (eid not in out_edges or length > out_edges[eid]['length']):
-                        out_edges[eid] = {'id': eid, 'from_id': min(s, cur), 'to_id': max(s, cur), 'length': length,
-                                           'capacity': 1, 'geometry': coords, 'geometry_source': 'rail_source',
-                                           'freight_only': False, 'max_load': 210.0}
-                continue  # stations are walls -- don't walk further through them
-            for nxt in graph.get(cur, ()):
-                if nxt in visited_nodes:
-                    continue
-                k = tuple(sorted((cur, nxt)))
-                if k not in geom_edges:
-                    continue
-                visited_nodes.add(nxt)
-                queue.append((nxt, path + [geom_edges[k][1]]))
-    print(f'Station-to-station edge walk done: {len(out_edges)} edges, '
-          f'{capped_walks} walks hit the branch-exploration cap.')
-
-    edge_list = list(out_edges.values())
+    # Station-graph components for the report -------------------------------------
     adj = defaultdict(set)
-    for e in edge_list:
+    for e in out_edges:
         adj[e['from_id']].add(e['to_id']); adj[e['to_id']].add(e['from_id'])
-    final_stations = []
-    for s in inside:
-        if s['code'] in adj:
-            lon, lat = s['xy']
-            final_stations.append({'id': s['code'], 'name': s['name'], 'x': 0.0, 'y': 0.0, 'lat': float(lat), 'lng': float(lon),
-                                    'kind': kind_for(s['name']), 'platforms': platforms_for(s['name'])})
-    deg = {s: len(adj.get(s, set())) for s in [x['id'] for x in final_stations]}
-    comps = components(adj, [x['id'] for x in final_stations])
-    report = {
-        'source_station_records': len(inside),
-        'graph_stations': len(final_stations),
-        'graph_edges': len(edge_list),
-        'track_segments': len(segments),
-        'station_multi_segment_candidates': sum(1 for v in station_segment_hits.values() if len(v) >= 2),
+    seen, comps = set(), []
+    for s in out_stations:
+        if s['id'] in seen:
+            continue
+        stack, c = [s['id']], []
+        seen.add(s['id'])
+        while stack:
+            u = stack.pop(); c.append(u)
+            for v in adj[u]:
+                if v not in seen:
+                    seen.add(v); stack.append(v)
+        comps.append(c)
+    comps.sort(key=len, reverse=True)
+    by_id = {s['id']: s for s in out_stations}
+    degs = Counter(len(adj[s['id']]) for s in out_stations)
+    report['graph'] = {
+        'stations': len(out_stations), 'edges': len(out_edges),
         'connected_components': len(comps),
         'largest_component_stations': len(comps[0]) if comps else 0,
-        'branch_walks_hit_cap': capped_walks,
-        'degree_0': sum(d == 0 for d in deg.values()),
-        'degree_1': sum(d == 1 for d in deg.values()),
-        'degree_2': sum(d == 2 for d in deg.values()),
-        'degree_3_plus': sum(d >= 3 for d in deg.values()),
-        'small_components': [len(c) for c in comps[:20]],
-        'note': 'National topology reconstructed from noded rail geometry; stations inserted into source rail '
-                'segments; no synthetic long-distance edges; keyed on osm_id, not ref/code.',
+        'largest_component_share': round(len(comps[0]) / max(1, len(out_stations)), 4) if comps else 0,
+        'degree_1': degs[1], 'degree_2': degs[2], 'degree_3_plus': sum(v for k, v in degs.items() if k >= 3),
+        'gap_bridged_edges': sum(1 for e in out_edges if e['geometry_source'] == 'osm_gap_bridged'),
+        'freight_corridor_edges': sum(1 for e in out_edges if e['freight_only']),
+        'other_components': [
+            {'stations': len(c), 'sample': [by_id[x]['name'] for x in c[:4]],
+             'center': [round(sum(by_id[x]['lng'] for x in c) / len(c), 4), round(sum(by_id[x]['lat'] for x in c) / len(c), 4)]}
+            for c in comps[1:41]],
     }
-    print(json.dumps(report, indent=2))
-    if report['degree_3_plus'] == 0:
-        raise RuntimeError('Topology QA failed: zero junctions')
-    if report['connected_components'] > 1:
-        print(f"WARNING: graph has {report['connected_components']} disconnected components "
-              f"(largest has {report['largest_component_stations']} stations). This is expected at national scale "
-              f"-- e.g. island/isolated systems, gauge breaks the source doesn't note, or gaps in OSM tagging. "
-              f"No fake links were added to force connectivity.")
+    report['build_seconds'] = round(time.time() - t0, 1)
+    report['note'] = ('Topology from shared OSM vertices (no crossing-based noding); direction-checked near-miss snapping '
+                      'and gap bridging (every repair link is listed in india_topology_qa.geojson); Indian Railways '
+                      'stations only; duplicate station nodes merged; no edges dropped for being short.')
 
-    payload = {'id': 'india_full', 'name': 'India Rail Network — Full Geographic Build', 'code': 'IN-FULL', 'region': 'India',
-               'source': 'Nationwide OSM railway station and track extract; topology reconstructed from source geometry',
-               'stations': final_stations, 'edges': edge_list}
-    json.dump(payload, open(OUT, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
-    json.dump(report, open(REPORT, 'w', encoding='utf-8'), indent=2)
-
-    srcs = {'type': 'FeatureCollection', 'features': stations_raw.get('features', [])}
-    srct = {'type': 'FeatureCollection', 'features': tracks_raw.get('features', [])}
-    json.dump(srcs, open(SRC_STATIONS_OUT, 'w', encoding='utf-8'))
-    json.dump(srct, open(SRC_TRACKS_OUT, 'w', encoding='utf-8'))
-    print('Wrote', OUT)
+    payload = {'id': 'india_full', 'name': 'India Rail Network — Full Geographic Build', 'code': 'IN-FULL',
+               'region': 'India', 'source': 'OpenStreetMap railway extract (© OpenStreetMap contributors, ODbL)',
+               'stations': out_stations, 'edges': out_edges}
+    args.out.write_text(json.dumps(payload, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+    (args.out.parent / 'india_build_report.json').write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding='utf-8')
+    feats = [{'type': 'Feature', 'properties': {'repair': kind, 'length_m': round(length, 1)},
+              'geometry': {'type': 'LineString', 'coordinates': [[round(x, 6), round(y, 6)] for x, y in line]}}
+             for kind, length, line in qa if kind == 'bridge' or length > SNAP_TINY_M]
+    (args.out.parent / 'india_topology_qa.geojson').write_text(
+        json.dumps({'type': 'FeatureCollection', 'features': feats}, separators=(',', ':')), encoding='utf-8')
+    log(f"Wrote {args.out.name}: {len(out_stations)} stations, {len(out_edges)} edges, "
+        f"{len(comps)} components, largest {report['graph']['largest_component_share']:.1%} "
+        f"({report['build_seconds']} s)")
+    print(json.dumps({k: v for k, v in report.items() if k != 'graph'} | {'graph': {k: v for k, v in report['graph'].items() if k != 'other_components'}}, indent=2))
 
 
 if __name__ == '__main__':

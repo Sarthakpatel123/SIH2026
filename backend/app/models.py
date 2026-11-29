@@ -18,8 +18,10 @@ class Station:
     y: float
     lat: float = 0.0  # real latitude for geo-rendered servers (0.0 = synthetic/unset)
     lng: float = 0.0  # real longitude for geo-rendered servers
-    kind: str = "yard"  # yard | hub | city | depot
+    kind: str = "yard"  # yard | hub | junction | city | depot
     platforms: int = 2  # concurrent trains this station can hold/dwell at once
+    ref: str = ""       # Indian Railways station code (e.g. NDLS), when known
+    zone: str = ""      # operating zone (e.g. NR, CR), when known
 
     def to_dict(self):
         return asdict(self)
