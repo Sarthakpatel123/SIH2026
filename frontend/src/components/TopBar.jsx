@@ -7,7 +7,7 @@ function networkLabel(s) {
   return `${(s.name || s.id).split("—")[0].trim()} (demo)`;
 }
 
-export default function TopBar({ meta, live, connected, servers, onSelectServer, act, theme, onToggleTheme }) {
+export default function TopBar({ meta, live, connected, servers, onSelectServer, act, theme, onChooseTheme }) {
   const running = !!live?.running;
   const disabled = !live;
   return (
@@ -80,15 +80,16 @@ export default function TopBar({ meta, live, connected, servers, onSelectServer,
         <span className={`link-state ${connected ? "is-live" : "is-down"}`} role="status">
           {connected ? "Live" : "Reconnecting…"}
         </span>
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={onToggleTheme}
-          aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-          title={theme === "dark" ? "Light theme" : "Dark theme"}
-        >
-          {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
-        </button>
+        <div className="segmented theme-switch" role="group" aria-label="Colour theme">
+          <button type="button" aria-pressed={theme === "light"} onClick={() => onChooseTheme("light")}
+            aria-label="Light theme" title="Light theme">
+            <Sun size={14} aria-hidden="true" /><span>Light</span>
+          </button>
+          <button type="button" aria-pressed={theme === "dark"} onClick={() => onChooseTheme("dark")}
+            aria-label="Dark theme" title="Dark theme">
+            <Moon size={14} aria-hidden="true" /><span>Dark</span>
+          </button>
+        </div>
       </div>
     </header>
   );
