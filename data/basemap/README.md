@@ -1,7 +1,7 @@
 # Basemap data
 
 Drop the regional PMTiles extract here as `india.pmtiles` (or whatever
-`VITE_BASEMAP_PMTILES_URL` points at). See `../../BASEMAP_SELFHOST.md`
+`VITE_BASEMAP_PMTILES_URL` points at). See `../../docs/BASEMAP_SELFHOST.md`
 in the project root for the one-time command to produce it.
 
 This directory is bind-mounted read-only into the `frontend` container

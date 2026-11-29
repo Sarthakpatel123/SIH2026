@@ -26,7 +26,7 @@ services:
     restart: unless-stopped
     volumes:
       # Optional self-hosted basemap (PMTiles regional extract, see
-      # BASEMAP_SELFHOST.md). An empty ./data/basemap is fine: the rail
+      # docs/BASEMAP_SELFHOST.md). An empty ./data/basemap is fine: the rail
       # network is drawn on a plain background until the file is there.
       - ./data/basemap:/usr/share/nginx/basemap-data:ro
     depends_on:
@@ -36,7 +36,7 @@ services:
   # --- Optional GIS tile pipeline (PostGIS -> Martin) -------------------------
   # Not needed to run the app: the frontend draws the network from
   # /api/topology. Start it with:   docker compose --profile gis up --build
-  # See POSTGIS_TILE_PIPELINE.md.
+  # See docs/POSTGIS_TILE_PIPELINE.md.
   postgis:
     image: postgis/postgis:16-3.4
     container_name: railtwin-postgis

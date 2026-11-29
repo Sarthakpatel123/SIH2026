@@ -16,7 +16,7 @@ No long-distance synthetic station-to-station edges are created.
 
 The current project source geometry remains the public railway-network GeoJSON already used by the project. It is **not** represented here as an official Indian Railways vector dataset.
 
-Official references for validation are maintained separately in `OFFICIAL_DATA_SOURCES.md`:
+Official references for validation are maintained separately in `../OFFICIAL_DATA_SOURCES.md`:
 - Indian Railways Railway Map of India.
 - Indian Railways/IRIFM railway system-map index.
 - Central Railway official system maps.
