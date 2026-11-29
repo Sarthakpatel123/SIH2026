@@ -80,6 +80,7 @@ class SimulationEngine:
         self.start_clock_min: float = spec.start_clock_min
 
         self.stations: List[Station] = list(spec.stations)
+        self._station_by_id: Dict[str, Station] = {st.id: st for st in self.stations}
         self.edges_factory = spec.edges_factory
         self.edges: List[Edge] = spec.edges_factory()
         self._rebuild_edge_indexes()
@@ -158,10 +159,17 @@ class SimulationEngine:
         clone.emergency_depot_id = self.emergency_depot_id
         clone.start_clock_min = self.start_clock_min
         clone.stations = self.stations  # static, safe to share
+        clone._station_by_id = self._station_by_id
         clone.edges_factory = self.edges_factory
         clone.train_seed = self.train_seed
         clone.junction_station_ids = set(self.junction_station_ids)
-        clone.edges = copy.deepcopy(self.edges)
+        # Copy only the mutable per-edge state; the (large, immutable) track
+        # geometry is shared rather than deep-copied on every what-if run.
+        clone.edges = []
+        for e in self.edges:
+            ce = copy.copy(e)
+            ce.occupied_by = list(e.occupied_by)
+            clone.edges.append(ce)
         clone._rebuild_edge_indexes()
         clone.trains = copy.deepcopy(self.trains)
         clone.tick_count = self.tick_count
@@ -1444,7 +1452,7 @@ class SimulationEngine:
                         continue
 
                     if resource_type == "edge":
-                        edge = next((e for e in self.edges if e.id == resource_id), None)
+                        edge = self._edge_by_id.get(resource_id)
                         if edge is None or edge.blocked:
                             continue
                         if not edge.has_room(winner.id):
@@ -1531,23 +1539,17 @@ class SimulationEngine:
             occ.discard(train_id)
 
     def _station_platforms(self, station_id: str) -> int:
-        for s in self.stations:
-            if s.id == station_id:
-                return s.platforms
-        return 1
+        st = self._station_by_id.get(station_id)
+        return st.platforms if st else 1
 
     # ---------------- helpers ----------------
     def _edge_endpoints(self, edge_id: str):
-        for e in self.edges:
-            if e.id == edge_id:
-                return e.from_id, e.to_id
-        return None, None
+        e = self._edge_by_id.get(edge_id)
+        return (e.from_id, e.to_id) if e else (None, None)
 
     def _station_name(self, station_id: str) -> str:
-        for s in self.stations:
-            if s.id == station_id:
-                return s.name
-        return station_id
+        st = self._station_by_id.get(station_id)
+        return st.name if st else station_id
 
     def _edge_label(self, edge_id: str) -> str:
         frm, to = self._edge_endpoints(edge_id)
