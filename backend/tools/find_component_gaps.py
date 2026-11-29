@@ -4,7 +4,7 @@ to every other component -- tells you whether a gap is a genuine small
 data hole (tens-hundreds of meters) worth bridging, or a real separation.
 
 Usage:
-    docker compose exec backend python /app/find_component_gaps.py /app/app/data/maharashtra_full.json
+    docker compose exec backend python tools/find_component_gaps.py app/data/india_full.json
 """
 import sys, json, math
 from collections import defaultdict

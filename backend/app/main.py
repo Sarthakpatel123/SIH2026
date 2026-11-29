@@ -1,10 +1,13 @@
 import asyncio
+import gzip
+import hashlib
 import json
 import logging
-from typing import Dict, List
+from typing import Dict, List, Optional
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from websockets.exceptions import ConnectionClosed
 
 from .simulation import SimulationEngine
@@ -198,46 +201,43 @@ def _build_world_payload() -> dict:
     return {"type": "world", "active_server_id": active_server_id, "zones": zones}
 
 
-def _state_edge_static_dict(edge, geometry_limit=10):
-    """Serialize an edge without the enormous raw OSM geometry payload.
+# Topology (stations + full-resolution track geometry) is immutable for the
+# life of the process, and for India it is ~7.5 MB of JSON. It is served once
+# over HTTP, pre-gzipped (~1.9 MB) with an ETag, instead of being pushed
+# through the WebSocket on every server switch and control action.
+_TOPOLOGY_CACHE: Dict[str, Dict] = {}
 
-    The national dashboard only needs enough curve points to draw a local
-    operational view. Keeping at most a handful of evenly spaced points
-    preserves the visual shape while avoiding multi-megabyte JSON messages
-    and browser GC pressure when the dashboard is opened after a search.
-    """
-    d = {
-        "id": edge.id,
-        "from_id": edge.from_id,
-        "to_id": edge.to_id,
-        "length": edge.length,
-        "capacity": edge.capacity,
-        "blocked": edge.blocked,
-        "incident_type": edge.incident_type,
-        "occupied_by": list(edge.occupied_by),
-        "freight_only": edge.freight_only,
-        "max_load": edge.max_load,
-        "freight_load": edge.freight_load,
-        "geometry_source": edge.geometry_source,
-    }
-    geo = edge.geometry or []
-    if len(geo) <= geometry_limit:
-        d["geometry"] = geo
-    else:
-        last = len(geo) - 1
-        idxs = sorted({round(i * last / (geometry_limit - 1)) for i in range(geometry_limit)})
-        d["geometry"] = [geo[i] for i in idxs]
-    return d
+
+def _topology_for(server_id: str) -> Dict:
+    if server_id not in _TOPOLOGY_CACHE:
+        eng = engines_pool[server_id]
+        body = json.dumps({
+            "server_id": eng.server_id,
+            "stations": [s.to_dict() for s in eng.stations],
+            "edges": [
+                {
+                    "id": e.id, "from_id": e.from_id, "to_id": e.to_id, "length": e.length,
+                    "capacity": e.capacity, "freight_only": e.freight_only, "max_load": e.max_load,
+                    "geometry": e.geometry or [], "geometry_source": e.geometry_source,
+                }
+                for e in eng.edges
+            ],
+        }, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        _TOPOLOGY_CACHE[server_id] = {
+            "raw": body,
+            "gz": gzip.compress(body, compresslevel=6),
+            "etag": '"' + hashlib.sha1(body).hexdigest()[:16] + '"',
+        }
+    return _TOPOLOGY_CACHE[server_id]
+
 
 def _state_static_payload(eng) -> dict:
-    """Immutable-ish state topology/metadata sent once per server selection.
+    """Server metadata, sent on connect and whenever the active server changes.
 
-    The station/edge arrays can be enormous for india_full, so they must not
-    be serialized on every simulation tick. Real-network edge geometry is also
-    downsampled for the dashboard; the national overview keeps its own richer
-    static canvas feed.
+    Stations and edges are NOT included: the client fetches them once from
+    GET /api/topology (see topology_version) and applies the live per-edge
+    state from each state_delta's `edges_live`.
     """
-    edge_geometry_limit = 10 if eng.server_id == DEFAULT_SERVER_ID else 1000000
     return {
         "type": "state_static",
         "server_id": eng.server_id,
@@ -251,9 +251,16 @@ def _state_static_payload(eng) -> dict:
         "default_disaster_edge": eng.default_disaster_edge,
         "default_disaster_type": eng.default_disaster_type,
         "emergency_depot_id": eng.emergency_depot_id,
-        "stations": [s.to_dict() for s in eng.stations],
-        "edges": [_state_edge_static_dict(e, edge_geometry_limit) for e in eng.edges],
+        "station_count": len(eng.stations),
+        "edge_count": len(eng.edges),
+        "topology_version": _topology_for(eng.server_id)["etag"].strip('"'),
     }
+
+def _train_live_dict(t) -> dict:
+    d = t.to_dict()
+    d.pop("base_route", None)  # static working pattern; route already carries the live path
+    return d
+
 
 def _state_dynamic_payload(eng) -> dict:
     """Compact live state for /ws/state after topology has been sent."""
@@ -285,15 +292,18 @@ def _state_dynamic_payload(eng) -> dict:
         "disasters": eng.disasters,
         "total_delay": round(total_delay, 1), "on_time_pct": punctuality,
         "routing": routing, "counts": counts, "junction_locks": eng.junction_locks,
-        "junction_signal": {sid: (eng.junction_locks.get(sid, 0) > eng.tick_count) for sid in getattr(eng, "junction_station_ids", [])},
-        "trains": [t.to_dict() for t in eng.trains if t.status != "completed"],
+        # Only locked junctions / occupied platforms are sent (absent = clear);
+        # listing every one of India's 9k stations made each tick ~400 KB.
+        "junction_signal": {sid: True for sid in getattr(eng, "junction_station_ids", [])
+                            if eng.junction_locks.get(sid, 0) > eng.tick_count},
+        "trains": [_train_live_dict(t) for t in eng.trains if t.status != "completed"],
         "service_stats": {
             "completed_workings": sum(t.completed_services for t in eng.trains),
             "passenger_workings": sum(t.completed_services for t in eng.trains if t.type == "passenger"),
             "freight_workings": sum(t.completed_services for t in eng.trains if t.type == "freight"),
             "emergency_missions": sum(t.completed_services for t in eng.trains if t.type == "emergency"),
         },
-        "platform_occupancy": {sid: sorted(ids) for sid, ids in eng.platform_occupancy.items()},
+        "platform_occupancy": {sid: sorted(ids) for sid, ids in eng.platform_occupancy.items() if ids},
         "events": eng.events[-40:],
         "edges_live": [{"id": e.id, "blocked": e.blocked, "incident_type": e.incident_type, "occupied_by": e.occupied_by, "freight_load": e.freight_load} for e in eng.edges if e.blocked or e.occupied_by or e.freight_load],
     }
@@ -347,6 +357,22 @@ async def ws_world(ws: WebSocket):
         return
     finally:
         world_manager.disconnect(ws)
+
+
+@app.get("/api/topology")
+async def get_topology(request: Request, server_id: Optional[str] = None):
+    """Stations + full track geometry for one server (default: the active one)."""
+    sid = server_id or active_server_id
+    if sid not in engines_pool:
+        return Response(status_code=404, content=b'{"error":"Unknown server."}', media_type="application/json")
+    topo = _topology_for(sid)
+    headers = {"ETag": topo["etag"], "Cache-Control": "no-cache", "Vary": "Accept-Encoding"}
+    if request.headers.get("if-none-match") == topo["etag"]:
+        return Response(status_code=304, headers=headers)
+    if "gzip" in request.headers.get("accept-encoding", ""):
+        headers["Content-Encoding"] = "gzip"
+        return Response(content=topo["gz"], media_type="application/json", headers=headers)
+    return Response(content=topo["raw"], media_type="application/json", headers=headers)
 
 
 @app.get("/api/servers")
