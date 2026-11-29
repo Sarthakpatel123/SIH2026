@@ -147,11 +147,12 @@ h3{margin:2px 0 0;font:600 19px "Barlow Condensed";letter-spacing:.35px}.legend-
 
 @media(max-width:1250px){.controls{justify-content:flex-start}.control-grid{grid-template-columns:1fr}}
 @media(max-width:1000px){.app-shell{grid-template-columns:1fr;width:min(100% - 20px,1720px)}.sidebar{position:relative;top:0;flex-direction:row;align-items:center;overflow-x:auto;gap:10px}.sidebar .brand{padding:0 12px 0 0;margin:0;border-bottom:none;border-right:1px solid var(--line)}.sidebar-nav{flex-direction:row}.nav-item{flex:none;white-space:nowrap}.sidebar-status{display:none}.metrics-board{grid-template-columns:1fr 1fr}.bottom-grid{grid-template-columns:1fr}}
-@media(max-width:600px){.topbar{flex-direction:column;align-items:flex-start}.brand-sub{white-space:normal}.metrics-board{grid-template-columns:1fr 1fr}.route-form-row,.track-control{grid-template-columns:1fr}.track-control .route-apply{grid-column:auto}.incident-banner{grid-template-columns:32px 1fr}.incident-state{grid-column:2;justify-self:start}.rail-svg{min-height:340px}.network-footer{justify-content:flex-start}footer{flex-direction:column;gap:5px}}
+@media(max-width:600px){.india-map-header-actions{width:100%;justify-content:space-between}.map-server-selector{flex:0 0 auto}.topbar{flex-direction:column;align-items:flex-start}.brand-sub{white-space:normal}.metrics-board{grid-template-columns:1fr 1fr}.route-form-row,.track-control{grid-template-columns:1fr}.track-control .route-apply{grid-column:auto}.incident-banner{grid-template-columns:32px 1fr}.incident-state{grid-column:2;justify-self:start}.rail-svg{min-height:340px}.network-footer{justify-content:flex-start}footer{flex-direction:column;gap:5px}}
 
 
 /* Server selector / operational realm browser */
 .server-selector-pill {
+  border: 0; cursor: pointer; text-align: left;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -747,20 +748,24 @@ html[data-theme="light"] .freight-badge{background:#f8f0df;border-color:#dcc48e;
 html[data-theme="light"] .freight-note{background:#f6f8fa}
 html[data-theme="light"] .freight-submit{background:#e7f5ed;color:#23734a;border-color:#9acbad}
 
-/* --- Real-geometry (Leaflet) map additions --- */
+/* --- Real-geometry (MapLibre) map additions --- */
 .geo-map-wrap{position:relative;height:640px}
-.geo-leaflet-container{width:100%;height:100%;background:#0a141e;border-radius:0 0 10px 10px}
+.geo-map-container{width:100%;height:100%;background:#0a141e;border-radius:0 0 10px 10px}
 .geo-overlay-svg{position:absolute;top:0;left:0;z-index:450;pointer-events:none}
 .geo-zoom-controls{position:absolute;z-index:500;top:10px;left:10px;margin:0}
 .geo-station-name{font-size:9px;pointer-events:none;fill:#cfe0ea;font-family:"IBM Plex Mono"}
 .geo-track-label{font-size:7px}
 .geo-train-code{font-size:9px}
-.leaflet-container{font-family:"IBM Plex Mono",monospace}
-html[data-theme="light"] .geo-leaflet-container{background:#eef2f5}
+.maplibregl-map{font-family:"IBM Plex Mono",monospace}
+html[data-theme="light"] .geo-map-container{background:#eef2f5}
 
 /* --- Unified India map (landing screen) --- */
 .india-shell{display:flex;flex-direction:column;min-height:80vh}
 .india-map-card{flex:1;display:flex;flex-direction:column}
+.india-map-header-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}
+.map-server-selector{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 10px;background:#12212d;border:1px solid #315064;border-radius:5px;color:#cfe6f2;font:700 8px "IBM Plex Mono",monospace;letter-spacing:.5px;cursor:pointer;transition:all .18s ease;box-shadow:0 0 0 rgba(143,211,255,0)}
+.map-server-selector:hover{border-color:var(--cyan);color:#fff;background:#173043;box-shadow:0 0 14px rgba(143,211,255,.14)}
+.map-server-selector b{display:grid;place-items:center;min-width:17px;height:17px;padding:0 4px;border-radius:3px;background:#1d394b;color:var(--cyan);font-size:8px}
 .india-map-wrap{height:min(78vh,760px)}
 .india-map-loading{display:flex;align-items:center;justify-content:center;height:100%;color:var(--muted);font:11px "IBM Plex Mono";background:#0a141e;border-radius:0 0 10px 10px}
 .india-station-name{font-size:8px;pointer-events:none;fill:#cfe0ea;font-family:"IBM Plex Mono"}
@@ -794,9 +799,9 @@ html[data-theme="light"] .india-search-result{color:#16232f;border-bottom-color:
 html[data-theme="light"] .india-search-result:hover{background:#f3f7f9}
 
 /* National map — restrained operations-room presentation */
-.india-map-wrap .leaflet-control-zoom,
-.india-map-wrap .leaflet-control-attribution{opacity:.78}
-.india-map-wrap .leaflet-control-attribution{font-size:8px}
+.india-map-wrap .maplibregl-ctrl-group,
+.india-map-wrap .maplibregl-ctrl-attrib{opacity:.78}
+.india-map-wrap .maplibregl-ctrl-attrib{font-size:8px}
 .india-map-wrap .india-zone-layer{transition:opacity .15s ease}
 .india-map-wrap .india-zone-layer:hover{opacity:1}
 .india-map-wrap .india-zone-layer:hover polyline:not([stroke="#ef6b68"]){stroke:#9fb4c1;opacity:.95}
@@ -976,7 +981,7 @@ html[data-theme="light"] .india-search-result:hover{background:#f3f7f9}
   height:min(61vh,610px);
   min-height:430px;
 }
-.zone-shell .geo-leaflet-container{border-radius:0 0 7px 7px}
+.zone-shell .geo-map-container{border-radius:0 0 7px 7px}
 .zone-shell .network-footer{padding:6px 10px;font-size:6.5px}
 
 /* Analytics becomes an instrument rail beneath the map rather than a tall
@@ -1005,7 +1010,7 @@ html[data-theme="light"] .india-search-result:hover{background:#f3f7f9}
 .train-dot.freight{fill:var(--amber)}
 .train-dot.emergency{fill:var(--purple)}
 .geo-station-name{font-size:8px;font-weight:500;paint-order:stroke;stroke:#071018;stroke-width:2px;stroke-linejoin:round}
-.geo-leaflet-container .leaflet-control-attribution{background:rgba(7,13,19,.72)!important;color:#70818e!important}
+.geo-map-container .maplibregl-ctrl-attrib{background:rgba(7,13,19,.72)!important;color:#70818e!important}
 
 @media(max-width:1200px){
   .zone-shell .metrics-board{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -1021,3 +1026,43 @@ html[data-theme="light"] .india-search-result:hover{background:#f3f7f9}
   .zone-shell .metrics-board{grid-template-columns:repeat(2,minmax(0,1fr))}
   .zone-shell .side-stack{grid-template-columns:1fr}
 }
+
+/* V25 operations-console finish: force the map to own the vertical field. */
+.zone-shell .control-grid{display:grid;grid-template-columns:minmax(0,1fr)!important;align-items:start;}
+.zone-shell .network-card{width:100%;min-width:0;}
+.zone-shell .geo-map-wrap{height:min(68vh,680px);min-height:500px;}
+.zone-shell .side-stack{margin-top:10px;}
+.zone-shell .side-stack>.card{min-height:128px;}
+@media(max-width:900px){.zone-shell .geo-map-wrap{height:58vh;min-height:400px;}}
+
+/* High-density national map renderer: one canvas instead of thousands of SVG DOM nodes. */
+.geo-overlay-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 450;
+  pointer-events: none;
+}
+/* Keep the canvas compositor layer stable while MapLibre changes zoom. */
+.geo-overlay-canvas {
+  display:block;
+  transform:translateZ(0);
+  backface-visibility:hidden;
+  contain:strict;
+}
+.geo-map-wrap { position: relative; }
+.geo-map-wrap .maplibregl-map { position: relative; z-index: 0; }
+
+/* v34 MapLibre interaction layer */
+.maplibre-host { position:absolute !important; inset:0; z-index:0; }
+.maplibre-react-overlay { position:absolute; inset:0; z-index:450; }
+.geo-map-wrap .india-search-control { z-index:700 !important; pointer-events:auto !important; }
+.geo-map-wrap .india-search-box,
+.geo-map-wrap .india-search-results,
+.geo-map-wrap .india-search-result { pointer-events:auto; }
+.geo-map-wrap .map-zoom-controls { z-index:700 !important; }
+.geo-map-wrap .maplibregl-control-container { z-index:650; }
+.geo-overlay-svg { z-index:450; pointer-events:none; }
+.geo-overlay-svg .track-hit,
+.geo-overlay-svg .train-hit { pointer-events:auto; }

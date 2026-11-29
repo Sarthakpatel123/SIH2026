@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from websockets.exceptions import ConnectionClosed
 
 from .simulation import SimulationEngine
+from .network import fmt_clock
 from .optimizer import what_if_compare
 from .network_catalog import SERVERS_REGISTRY, DEFAULT_SERVER_ID, GEO_SERVER_IDS, list_servers_info
 from .schemas import (
@@ -25,15 +26,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Multi-server engine registry: all servers maintain their state independently
+# One real geographic engine + two lightweight synthetic demo engines.
+# Nothing is auto-started: this prevents the 10k-station national model from
+# consuming CPU merely because the map is open. The demo engines can be run
+# interactively for presentations.
 engines_pool: Dict[str, SimulationEngine] = {
     sid: SimulationEngine(server_id=sid) for sid in SERVERS_REGISTRY
 }
-# Real geo zones feed the national map (branded "LIVE FEED"), so they should
-# actually be moving trains from boot rather than sitting paused until
-# someone happens to open each one and press Run individually.
-for _sid in GEO_SERVER_IDS:
-    engines_pool[_sid].running = True
 active_server_id: str = DEFAULT_SERVER_ID
 
 
@@ -50,6 +49,23 @@ class ConnectionManager:
 
     async def connect(self, ws: WebSocket):
         await ws.accept()
+        self.active.append(ws)
+
+    async def accept_only(self, ws: WebSocket):
+        """Accept the handshake WITHOUT joining the broadcast list yet.
+
+        The background tick loop broadcasts to every socket in `self.active`
+        independently of request handling. If a socket is added to `active`
+        before its handler has sent the initial state_static snapshot, a
+        tick can race in between and deliver a state_delta (which omits
+        `edges`/`stations`) as the client's first message ever -- crashing
+        the frontend, which assumes its first message is always the static
+        topology. Callers using this must call `register()` themselves once
+        the initial snapshot has actually been sent.
+        """
+        await ws.accept()
+
+    def register(self, ws: WebSocket):
         self.active.append(ws)
 
     def disconnect(self, ws: WebSocket):
@@ -94,30 +110,212 @@ async def _tick_loop():
 
         engine = get_active_engine()
         if engine.running or manager.active:
-            await manager.broadcast(engine.to_dict())
+            await manager.broadcast(_state_dynamic_payload(engine))
 
         if world_manager.active:
-            await world_manager.broadcast(_build_world_payload())
+            # Large topology/geometry is immutable for the session; only send
+            # compact live deltas after the initial snapshot.
+            await world_manager.broadcast(_build_world_dynamic_payload())
         await asyncio.sleep(0.55)
 
 
-def _build_world_payload() -> dict:
-    """All real (lat/lng) geo-zones' full state in one payload, so the India
-    map can render every zone's live stations/tracks/trains at once instead
-    of only whichever single server is 'active' for control purposes."""
+# The national map is a visualization of the real topology plus a small live
+# train/incident stream.  Do NOT serialize the full SimulationEngine state on
+# every 550 ms tick: that includes every station, curved edge geometry, route,
+# event log, and operational counter.  Sending that repeatedly caused browser
+# JSON parsing + React reconciliation to dominate the UI thread.
+_WORLD_STATIC_CACHE = None
+
+def _world_static_for_engine(eng) -> dict:
     return {
-        "type": "world",
-        "active_server_id": active_server_id,
-        "zones": [engines_pool[sid].to_dict() for sid in GEO_SERVER_IDS if sid in engines_pool],
+        "server_id": eng.server_id,
+        "server_name": eng.server_name,
+        "server_code": eng.server_code,
+        "server_region": eng.server_region,
+        "server_icon": eng.server_icon,
+        "server_description": eng.server_description,
+        "server_ping": eng.server_ping,
+        "default_disaster_edge": eng.default_disaster_edge,
+        "default_disaster_type": eng.default_disaster_type,
+        "stations": [s.to_dict() for s in eng.stations],
+        "edges": [e.to_dict() for e in eng.edges],
     }
+
+def _world_dynamic_for_engine(eng) -> dict:
+    return {
+        "server_id": eng.server_id,
+        "running": eng.running,
+        "sim_time": eng.sim_time,
+        "clock": fmt_clock(eng.sim_time),
+        "optimization_on": eng.optimization_on,
+        "trains": [
+            {
+                "id": t.id, "type": t.type, "started": t.started,
+                "status": t.status, "route": t.route,
+                "route_idx": t.route_idx, "progress": t.progress,
+                "service_id": t.service_id, "rerouted": t.rerouted,
+            }
+            for t in eng.trains if t.status != "completed"
+        ],
+        "edges": [
+            {
+                "id": e.id, "blocked": e.blocked,
+                "incident_type": e.incident_type,
+                "occupied_by": e.occupied_by,
+            }
+            for e in eng.edges if e.blocked or e.occupied_by
+        ],
+        "disasters": eng.disasters,
+    }
+
+def _build_world_static_payload() -> dict:
+    global _WORLD_STATIC_CACHE
+    if _WORLD_STATIC_CACHE is None:
+        _WORLD_STATIC_CACHE = {
+            "type": "world_static",
+            "active_server_id": active_server_id,
+            "zones": [_world_static_for_engine(engines_pool[DEFAULT_SERVER_ID])],
+        }
+    return _WORLD_STATIC_CACHE
+
+def _build_world_dynamic_payload() -> dict:
+    return {
+        "type": "world_delta",
+        "active_server_id": active_server_id,
+        "zones": [_world_dynamic_for_engine(engines_pool[DEFAULT_SERVER_ID])],
+    }
+
+def _build_world_payload() -> dict:
+    """Compatibility snapshot for GET /api/world.  The WebSocket uses the
+    static+delta protocol below so large geometry is sent only once."""
+    static = _build_world_static_payload()
+    dynamic = _build_world_dynamic_payload()
+    by_id = {z["server_id"]: z for z in dynamic["zones"]}
+    zones = []
+    for z in static["zones"]:
+        d = by_id.get(z["server_id"], {})
+        zones.append({**z, **d})
+    return {"type": "world", "active_server_id": active_server_id, "zones": zones}
+
+
+def _state_edge_static_dict(edge, geometry_limit=10):
+    """Serialize an edge without the enormous raw OSM geometry payload.
+
+    The national dashboard only needs enough curve points to draw a local
+    operational view. Keeping at most a handful of evenly spaced points
+    preserves the visual shape while avoiding multi-megabyte JSON messages
+    and browser GC pressure when the dashboard is opened after a search.
+    """
+    d = {
+        "id": edge.id,
+        "from_id": edge.from_id,
+        "to_id": edge.to_id,
+        "length": edge.length,
+        "capacity": edge.capacity,
+        "blocked": edge.blocked,
+        "incident_type": edge.incident_type,
+        "occupied_by": list(edge.occupied_by),
+        "freight_only": edge.freight_only,
+        "max_load": edge.max_load,
+        "freight_load": edge.freight_load,
+        "geometry_source": edge.geometry_source,
+    }
+    geo = edge.geometry or []
+    if len(geo) <= geometry_limit:
+        d["geometry"] = geo
+    else:
+        last = len(geo) - 1
+        idxs = sorted({round(i * last / (geometry_limit - 1)) for i in range(geometry_limit)})
+        d["geometry"] = [geo[i] for i in idxs]
+    return d
+
+def _state_static_payload(eng) -> dict:
+    """Immutable-ish state topology/metadata sent once per server selection.
+
+    The station/edge arrays can be enormous for india_full, so they must not
+    be serialized on every simulation tick. Real-network edge geometry is also
+    downsampled for the dashboard; the national overview keeps its own richer
+    static canvas feed.
+    """
+    edge_geometry_limit = 10 if eng.server_id == DEFAULT_SERVER_ID else 1000000
+    return {
+        "type": "state_static",
+        "server_id": eng.server_id,
+        "server_name": eng.server_name,
+        "server_code": eng.server_code,
+        "server_region": eng.server_region,
+        "server_icon": eng.server_icon,
+        "server_description": eng.server_description,
+        "server_ping": eng.server_ping,
+        "recommended_cargo": eng.recommended_cargo,
+        "default_disaster_edge": eng.default_disaster_edge,
+        "default_disaster_type": eng.default_disaster_type,
+        "emergency_depot_id": eng.emergency_depot_id,
+        "stations": [s.to_dict() for s in eng.stations],
+        "edges": [_state_edge_static_dict(e, edge_geometry_limit) for e in eng.edges],
+    }
+
+def _state_dynamic_payload(eng) -> dict:
+    """Compact live state for /ws/state after topology has been sent."""
+    eng._recompute_freight_loads()
+    total_delay = sum(t.delay for t in eng.trains)
+    counts = {"running": 0, "waiting": 0, "dwelling": 0, "arrived": 0, "held": 0, "scheduled": 0, "returning": 0, "available": 0, "completed": 0}
+    for t in eng.trains:
+        key = t.status if t.started else "scheduled"
+        counts[key] = counts.get(key, 0) + 1
+    completed_count = sum(t.completed_arrivals for t in eng.trains)
+    on_time_count = sum(t.on_time_arrivals for t in eng.trains)
+    punctuality = round((on_time_count / completed_count) * 100, 1) if completed_count else None
+    routing = dict(eng.routing_stats)
+    routing["blocked_tracks"] = len(eng.disasters)
+    routing["affected_trains"] = eng._affected_train_ids()
+    routing["success_pct"] = round(routing["safe_routes"] * 100 / routing["route_requests"], 1) if routing["route_requests"] else None
+    routing["efficiency_pct"] = routing["success_pct"]
+    routing["long_waits"] = [
+        {"train_id": t.id, "service_id": t.service_id, "wait_min": round(eng._waiting_minutes(t), 1), "reason": t.waiting_reason}
+        for t in eng.trains if t.status == "waiting" and not t.safety_hold and eng._waiting_minutes(t) >= eng.WAIT_ALERT_THRESHOLD_MIN
+    ]
+    routing["critical_waits"] = [x for x in routing["long_waits"] if x["wait_min"] >= eng.WAIT_REROUTE_THRESHOLD_MIN]
+    return {
+        "type": "state_delta",
+        "server_id": eng.server_id,
+        "sim_time": eng.sim_time, "clock": fmt_clock(eng.sim_time),
+        "running": eng.running, "speed_mult": eng.speed_mult, "optimization_on": eng.optimization_on,
+        "disaster": (eng.disasters[0] if eng.disasters else {"active": False, "clear_at": None, "edge_id": None, "incident_type": None}),
+        "disasters": eng.disasters,
+        "total_delay": round(total_delay, 1), "on_time_pct": punctuality,
+        "routing": routing, "counts": counts, "junction_locks": eng.junction_locks,
+        "junction_signal": {sid: (eng.junction_locks.get(sid, 0) > eng.tick_count) for sid in getattr(eng, "junction_station_ids", [])},
+        "trains": [t.to_dict() for t in eng.trains if t.status != "completed"],
+        "service_stats": {
+            "completed_workings": sum(t.completed_services for t in eng.trains),
+            "passenger_workings": sum(t.completed_services for t in eng.trains if t.type == "passenger"),
+            "freight_workings": sum(t.completed_services for t in eng.trains if t.type == "freight"),
+            "emergency_missions": sum(t.completed_services for t in eng.trains if t.type == "emergency"),
+        },
+        "platform_occupancy": {sid: sorted(ids) for sid, ids in eng.platform_occupancy.items()},
+        "events": eng.events[-40:],
+        "edges_live": [{"id": e.id, "blocked": e.blocked, "incident_type": e.incident_type, "occupied_by": e.occupied_by, "freight_load": e.freight_load} for e in eng.edges if e.blocked or e.occupied_by or e.freight_load],
+    }
+
+async def _broadcast_state_snapshot(eng):
+    """Tell every /ws/state client the selected server's topology, then live data."""
+    await manager.broadcast(_state_static_payload(eng))
+    await manager.broadcast(_state_dynamic_payload(eng))
 
 
 @app.websocket("/ws/state")
 async def ws_state(ws: WebSocket):
-    await manager.connect(ws)
+    await manager.accept_only(ws)
     try:
-        # Send current active server state immediately
-        await ws.send_text(json.dumps(get_active_engine().to_dict()))
+        # Send current active server state immediately, BEFORE this socket is
+        # visible to the background tick loop's broadcast -- otherwise a tick
+        # can race in and deliver a state_delta first, which the frontend
+        # doesn't expect (see accept_only's docstring).
+        engine = get_active_engine()
+        await ws.send_text(json.dumps(_state_static_payload(engine), separators=(",", ":")))
+        await ws.send_text(json.dumps(_state_dynamic_payload(engine), separators=(",", ":")))
+        manager.register(ws)
         while True:
             await ws.receive_text()
     except (WebSocketDisconnect, ConnectionClosed):
@@ -137,9 +335,11 @@ async def get_world():
 
 @app.websocket("/ws/world")
 async def ws_world(ws: WebSocket):
-    await world_manager.connect(ws)
+    await world_manager.accept_only(ws)
     try:
-        await ws.send_text(json.dumps(_build_world_payload()))
+        await ws.send_text(json.dumps(_build_world_static_payload(), separators=(",", ":")))
+        await ws.send_text(json.dumps(_build_world_dynamic_payload(), separators=(",", ":")))
+        world_manager.register(ws)
         while True:
             await ws.receive_text()
     except (WebSocketDisconnect, ConnectionClosed):
@@ -171,13 +371,24 @@ async def get_servers():
 
 @app.post("/api/server/select")
 async def select_server(req: ServerSelectRequest):
-    """Switch active game server / track network instantly."""
+    """Switch between the real unified India network and the two fake demo servers."""
     global active_server_id
     if req.server_id not in SERVERS_REGISTRY:
-        return {"ok": False, "error": f"Unknown server {req.server_id}"}
+        return {"ok": False, "error": "Unknown server."}
+    # Only the selected simulation is allowed to run. This keeps switching
+    # between demo servers cheap and, critically, prevents a hidden national
+    # simulation from continuing to consume CPU in the background.
+    for sid, eng in engines_pool.items():
+        if sid != req.server_id:
+            eng.running = False
+
     active_server_id = req.server_id
     engine = get_active_engine()
-    await manager.broadcast(engine.to_dict())
+    # Demo servers are presentation environments, so make them immediately
+    # playable. Keep the huge national network paused unless the operator
+    # explicitly presses START.
+    engine.running = req.server_id != DEFAULT_SERVER_ID
+    await _broadcast_state_snapshot(engine)
     return {"ok": True, "active_server_id": active_server_id, "server_name": engine.server_name}
 
 
@@ -190,7 +401,7 @@ async def get_state():
 async def set_running(req: RunRequest):
     engine = get_active_engine()
     engine.running = req.running
-    await manager.broadcast(engine.to_dict())
+    await _broadcast_state_snapshot(engine)
     return {"ok": True}
 
 
@@ -216,10 +427,10 @@ async def trigger_disaster(req: DisasterRequest):
     edge_ids = req.edge_ids or ([req.edge_id] if req.edge_id else [engine.default_disaster_edge])
     if len(edge_ids) > 1:
         results = engine.trigger_disasters(edge_ids=edge_ids, duration_min=req.duration_min, incident_type=incident_type)
-        await manager.broadcast(engine.to_dict())
+        await _broadcast_state_snapshot(engine)
         return {"ok": True, "results": results}
     engine.trigger_disaster(edge_id=edge_ids[0], duration_min=req.duration_min, incident_type=incident_type)
-    await manager.broadcast(engine.to_dict())
+    await _broadcast_state_snapshot(engine)
     return {"ok": True}
 
 
@@ -227,7 +438,7 @@ async def trigger_disaster(req: DisasterRequest):
 async def reset():
     engine = get_active_engine()
     engine.reset()
-    await manager.broadcast(engine.to_dict())
+    await _broadcast_state_snapshot(engine)
     return {"ok": True}
 
 
@@ -235,7 +446,7 @@ async def reset():
 async def hold_train(req: HoldRequest):
     engine = get_active_engine()
     ok = engine.set_manual_hold(req.train_id, req.hold)
-    await manager.broadcast(engine.to_dict())
+    await _broadcast_state_snapshot(engine)
     return {"ok": ok}
 
 
@@ -243,7 +454,7 @@ async def hold_train(req: HoldRequest):
 async def change_route(req: RouteRequest):
     engine = get_active_engine()
     result = engine.change_train_route(req.train_id, req.destination, req.via)
-    await manager.broadcast(engine.to_dict())
+    await _broadcast_state_snapshot(engine)
     return result
 
 
@@ -258,7 +469,7 @@ async def track_control(req: TrackControlRequest):
         result = engine.control_track_multi(edge_ids, req.action, req.duration_min)
     else:
         result = engine.control_track(edge_ids[0], req.action, req.duration_min)
-    await manager.broadcast(engine.to_dict())
+    await _broadcast_state_snapshot(engine)
     return result
 
 
@@ -269,7 +480,7 @@ async def freight_order(req: FreightOrderRequest):
         result = engine.add_freight_order(req.origin, req.destination, req.cargo, req.quantity)
     except ValueError as e:
         return {"ok": False, "error": str(e)}
-    await manager.broadcast(engine.to_dict())
+    await _broadcast_state_snapshot(engine)
     if isinstance(result, list):
         return {"ok": True, "split": True, "train_ids": result}
     return {"ok": True, "train_id": result}

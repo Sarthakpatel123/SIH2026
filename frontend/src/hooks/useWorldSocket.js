@@ -6,9 +6,9 @@ function getWsUrl() {
 }
 
 /**
- * Connects to the backend's combined "all real geo-zones at once" feed --
- * the socket the unified India map uses, as opposed to /ws/state which only
- * carries whichever single zone is currently "active" for control.
+ * National map feed uses a static-topology + compact-live-delta protocol.
+ * The old feed resent thousands of station/edge geometry objects every tick,
+ * forcing JSON.parse and a full React reconciliation roughly twice per second.
  */
 export function useWorldSocket() {
   const [world, setWorld] = useState(null);
@@ -22,7 +22,6 @@ export function useWorldSocket() {
 
     const connect = () => {
       ws = new WebSocket(getWsUrl());
-
       ws.onopen = () => {
         setConnected(true);
         retryDelay.current = 1000;
@@ -30,7 +29,31 @@ export function useWorldSocket() {
 
       ws.onmessage = (evt) => {
         try {
-          setWorld(JSON.parse(evt.data));
+          const msg = JSON.parse(evt.data);
+          if (msg.type === "world_static") {
+            setWorld((prev) => ({
+              ...msg,
+              zones: msg.zones.map((z) => ({ ...z, trains: [], edgesLive: [] })),
+            }));
+            return;
+          }
+          if (msg.type === "world_delta") {
+            setWorld((prev) => {
+              if (!prev) return prev;
+              const deltas = new Map(msg.zones.map((z) => [z.server_id, z]));
+              return {
+                ...prev,
+                active_server_id: msg.active_server_id,
+                zones: prev.zones.map((z) => {
+                  const d = deltas.get(z.server_id);
+                  return d ? { ...z, ...d, stations: z.stations, edges: z.edges } : z;
+                }),
+              };
+            });
+            return;
+          }
+          // Backward compatibility with an older backend.
+          if (msg.type === "world" || msg.zones) setWorld(msg);
         } catch (e) {
           console.error("Bad world payload", e);
         }
@@ -43,7 +66,6 @@ export function useWorldSocket() {
           retryDelay.current = Math.min(retryDelay.current * 1.5, 8000);
         }
       };
-
       ws.onerror = () => ws.close();
     };
 

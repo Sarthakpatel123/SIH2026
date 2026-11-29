@@ -11,12 +11,18 @@ function getWsUrl() {
  * Connects to the backend's live simulation feed and keeps `state` in sync.
  * Reconnects automatically with backoff if the backend restarts.
  */
-export function useSimSocket() {
+export function useSimSocket(enabled = true) {
   const [state, setState] = useState(null);
   const [connected, setConnected] = useState(false);
   const retryDelay = useRef(1000);
 
   useEffect(() => {
+    if (!enabled) {
+      setState(null);
+      setConnected(false);
+      return undefined;
+    }
+
     let ws;
     let closedByUs = false;
     let retryTimer;
@@ -31,7 +37,17 @@ export function useSimSocket() {
 
       ws.onmessage = (evt) => {
         try {
-          setState(JSON.parse(evt.data));
+          const msg = JSON.parse(evt.data);
+          if (msg.type === "state_static") {
+            setState((prev) => ({ ...(prev || {}), ...msg }));
+            return;
+          }
+          if (msg.type === "state_delta") {
+            setState((prev) => ({ ...(prev || {}), ...msg }));
+            return;
+          }
+          // Backward compatibility with the old full-snapshot protocol.
+          setState(msg);
         } catch (e) {
           console.error("Bad state payload", e);
         }
@@ -54,7 +70,7 @@ export function useSimSocket() {
       clearTimeout(retryTimer);
       ws && ws.close();
     };
-  }, []);
+  }, [enabled]);
 
   return { state, connected };
 }

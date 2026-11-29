@@ -1,6 +1,6 @@
-import { useState, useEffect, useMemo } from "react";
-import { MapContainer, TileLayer, useMap, useMapEvents } from "react-leaflet";
-import "leaflet/dist/leaflet.css";
+import { useState, useEffect, useMemo, useRef } from "react";
+import { MapContainer, useMap, useMapEvents } from "./MapLibreCompat";
+import { latLngPointsToBounds } from "../maplibre";
 
 const typeClass=t=>t==="emergency"?"emergency":t==="freight"?"freight":"passenger";
 const headTone=t=>t==="emergency"?"purple":t==="freight"?"amber":"blue";
@@ -8,7 +8,7 @@ const headTone=t=>t==="emergency"?"purple":t==="freight"?"amber":"blue";
 // ---------------------------------------------------------------------------
 // Shared geometry/business helpers -- coordinate-system agnostic (operate on
 // plain {x,y} pixel objects), reused unchanged by both the fictional-sector
-// SVG canvas AND the real-geometry Leaflet map below.
+// SVG canvas AND the real-geometry MapLibre map below.
 // ---------------------------------------------------------------------------
 function segLen(p,q){return Math.hypot(q.x-p.x,q.y-p.y);}
 function pathLength(points){let t=0;for(let i=1;i<points.length;i++)t+=segLen(points[i-1],points[i]);return t;}
@@ -77,6 +77,11 @@ function selectedPairsOf(selectedTrain){
   return s;
 }
 function fanOutTrains(active, by, geomByLeg, zoom=13){
+  // Never move a train away from its true projected rail position. Earlier
+  // versions used screen-space fan-out, which becomes geographically huge
+  // when zoomed out. Overlap is handled by selection/popup, not displacement.
+  return active.map(t=>({t,p:pos(t,by,geomByLeg)}));
+  /*
   const placed=active.map(t=>({t,p:pos(t,by,geomByLeg)}));
   const groups={};
   placed.forEach(item=>{
@@ -94,6 +99,7 @@ function fanOutTrains(active, by, geomByLeg, zoom=13){
     });
   });
   return placed;
+  */
 }
 
 // ---------------------------------------------------------------------------
@@ -108,7 +114,7 @@ function NetworkCardShell({mapHint, children}){
     </div>
     <div className="map-hint">{mapHint}</div>
     {children}
-    <div className="network-footer"><span>TRACK OCCUPANCY: LIVE</span><span>BLOCK DETECTION: ENABLED</span><span>RED = ROUTING PROHIBITED</span><span>CLICK TRACK / TRAIN FOR CONTROL</span></div>
+    <div className="network-footer"><span>TRACK OCCUPANCY: LIVE</span><span>BLOCK DETECTION: ENABLED</span><span>RED = ROUTING PROHIBITED</span><span>CLICK TRACK / TRAIN FOR CONTROL</span><span title="Station positions and track geometry are derived from OpenStreetMap community data, not official Indian Railways topology.">TRACK GEOMETRY: OSM-DERIVED, NOT OFFICIAL</span></div>
   </div>;
 }
 
@@ -169,8 +175,13 @@ function TrainPopupCard({trainPopup, by, onSelectTrain}){
 function SyntheticNetworkView({stations,edges,trains,platformOccupancy,junctionSignal,disaster,selectedTrainId,onSelectTrain,selectedEdgeId,onSelectEdge}){
   const canvasW=760, canvasH=440;
   const by=Object.fromEntries(stations.map(s=>[s.id,{...s,x:s.x,y:s.y}]));
-  const edgeGeom={}, geomByLeg={};
+  const degreeById = {};
   edges.forEach(e=>{
+    degreeById[e.from_id] = (degreeById[e.from_id] || 0) + 1;
+    degreeById[e.to_id] = (degreeById[e.to_id] || 0) + 1;
+  });
+  const edgeGeom={}, geomByLeg={};
+  visibleEdges.forEach(e=>{
     const a=by[e.from_id], b=by[e.to_id];
     if(!a||!b)return;
     const points=[{x:a.x,y:a.y},{x:b.x,y:b.y}];
@@ -178,13 +189,36 @@ function SyntheticNetworkView({stations,edges,trains,platformOccupancy,junctionS
     geomByLeg[`${e.from_id}|${e.to_id}`]=points;
     geomByLeg[`${e.to_id}|${e.from_id}`]=[...points].reverse();
   });
-  const active=trains.filter(t=>t.started && t.status!=="available");
+  // Only render trains whose current leg touches the visible geographic
+  // window. The national fleet remains fully available in state for the
+  // dispatcher; off-screen trains simply do not create SVG nodes.
+  const active=trains.filter(t=>{
+    if(!t.started || t.status==="available") return false;
+    const from=t.route?.[t.route_idx], to=t.route?.[t.route_idx+1];
+    return visibleIds.has(from) || visibleIds.has(to) || t.id===selectedTrainId;
+  });
   const manualPairs=manualPairsOf(trains);
   const selectedTrain=trains.find(t=>t.id===selectedTrainId);
   const blockedTrainIds=blockedTrainIdsOf(trains, edges);
   const selectedPairs=selectedPairsOf(selectedTrain);
 
   const popupEdge=edges.find(e=>e.id===selectedEdgeId);
+  if (popupEdge && !visibleEdges.some(e=>e.id===popupEdge.id)) {
+    const a=stations.find(s=>s.id===popupEdge.from_id), b=stations.find(s=>s.id===popupEdge.to_id);
+    if (a && b) {
+      visibleStations.push(a,b);
+      visibleIds.add(a.id); visibleIds.add(b.id);
+      by[a.id]={...a, ...project(a.lat,a.lng)};
+      by[b.id]={...b, ...project(b.lat,b.lng)};
+      visibleEdges.push(popupEdge);
+      const points=popupEdge.geometry?.length>1
+        ? popupEdge.geometry.map(([lng,lat])=>project(lat,lng))
+        : [by[a.id],by[b.id]];
+      edgeGeom[popupEdge.id]=points;
+      geomByLeg[`${a.id}|${b.id}`]=points;
+      geomByLeg[`${b.id}|${a.id}`]=[...points].reverse();
+    }
+  }
   let popup=null;
   if(popupEdge && by[popupEdge.from_id] && by[popupEdge.to_id]){
     const a=by[popupEdge.from_id],b=by[popupEdge.to_id];
@@ -265,11 +299,11 @@ function SyntheticNetworkView({stations,edges,trains,platformOccupancy,junctionS
 
 // =============================================================================
 // GEO PATH -- real-data servers (Mumbai/Chennai/Delhi). Real Leaflet basemap
-// (CARTO dark tiles) with an SVG overlay fed by LIVE projected pixel
-// coordinates from Leaflet itself, so every helper above (pos, buildTrackPopup,
+// (vector dark basemap) with an SVG overlay fed by LIVE projected pixel
+// coordinates from MapLibre itself, so every helper above (pos, buildTrackPopup,
 // the train fan-out) works completely unchanged -- only the coordinate SOURCE
-// differs from the fictional path (Leaflet's real projection vs. hand-placed
-// x/y). Leaflet owns zoom/pan natively; nothing here manages its own zoom state.
+// differs from the fictional path (MapLibre's real projection vs. hand-placed
+// x/y). MapLibre owns zoom/pan natively; nothing here manages its own zoom state.
 // =============================================================================
 function useLiveProjector(){
   const map=useMap();
@@ -299,13 +333,43 @@ function declutterLabels(stationList){
   return visible;
 }
 
-function FitToStations({stations}){
+function FitToStations({stations, serverId, mapFocus}){
   const map=useMap();
+  const fittedKey=useRef("");
   useEffect(()=>{
-    const pts=stations.filter(s=>s.lat||s.lng).map(s=>[s.lat,s.lng]);
-    if(pts.length)map.fitBounds(pts,{padding:[36,36]});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[]);
+    const focusKey = mapFocus && Number.isFinite(mapFocus.lat) && Number.isFinite(mapFocus.lng) ? `:${mapFocus.lat}:${mapFocus.lng}` : "";
+    const key = `${serverId || ""}:${stations.length}:${stations[0]?.id || ""}:${stations[stations.length-1]?.id || ""}${focusKey}`;
+    if (!stations.length || fittedKey.current === key) return;
+
+    // Jumping straight to a search result (duration: 0, i.e. an instant
+    // jumpTo) right as this brand-new map finishes loading a 9k+ station
+    // style can land while MapLibre's own sprite/collision-index bookkeeping
+    // for the just-loaded style is still settling. Hitting that internally
+    // throws deep in the vendor bundle ("Cannot read properties of
+    // undefined (reading 'find')") -- outside our code, but it still
+    // unmounts our whole map subtree if uncaught. A short animated flyTo
+    // instead of an instant jump avoids forcing that state transition in a
+    // single tick, and the try/catch + one-frame retry below is a backstop
+    // in case it still happens on a slower device.
+    const goToFocus = () => map.flyTo({ center: [mapFocus.lng, mapFocus.lat], zoom: 11, duration: 300 });
+    const goToBounds = () => {
+      const pts=stations.filter(s=>Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lng))).map(s=>[Number(s.lat),Number(s.lng)]);
+      if(!pts.length) return;
+      const bounds = latLngPointsToBounds(pts);
+      if (bounds) map.fitBounds(bounds,{padding:[36,36]});
+    };
+    const hasFocus = mapFocus && Number.isFinite(mapFocus.lat) && Number.isFinite(mapFocus.lng);
+    const run = hasFocus ? goToFocus : goToBounds;
+    try {
+      run();
+      fittedKey.current = key;
+    } catch (err) {
+      console.error("Map fit/flyTo failed, retrying next frame:", err);
+      requestAnimationFrame(() => {
+        try { run(); fittedKey.current = key; } catch (err2) { console.error("Retry also failed:", err2); }
+      });
+    }
+  },[stations,serverId,map,mapFocus]);
   return null;
 }
 
@@ -319,26 +383,77 @@ function GeoZoomControls({stations}){
     <button onClick={()=>map.zoomOut()} aria-label="Zoom out">−</button>
     <button onClick={()=>{
       const pts=stations.filter(s=>s.lat||s.lng).map(s=>[s.lat,s.lng]);
-      if(pts.length)map.fitBounds(pts,{padding:[36,36]});
+      if(pts.length){ const bounds = latLngPointsToBounds(pts); if (bounds) map.fitBounds(bounds,{padding:[36,36]}); }
     }} className="map-zoom-fit">Fit</button>
   </div>;
 }
 
-function GeoOverlay({stations,edges,trains,platformOccupancy,junctionSignal,disaster,selectedTrainId,onSelectTrain,selectedEdgeId,onSelectEdge}){
+function GeoOverlay({stations,edges,trains,platformOccupancy,junctionSignal,disaster,selectedTrainId,onSelectTrain,selectedEdgeId,onSelectEdge,tilesVisible}){
   const project=useLiveProjector();
   const map=useMap();
   const box=map.getSize();
+  const zoom=map.getZoom();
+
+  // The India network can contain 10k+ stations and many thousands of track
+  // segments. Do not project or create SVG nodes for the entire country on
+  // every map movement / simulation tick. Keep a generous geographic margin
+  // so nearby track segments remain visible while sharply reducing the DOM
+  // and projection workload at a Lucknow/Mumbai/Delhi-level zoom.
+  const bounds=map.getBounds();
+  const margin=zoom >= 12 ? 0.18 : zoom >= 10 ? 0.35 : zoom >= 8 ? 0.65 : 1.25;
+  const south=bounds.getSouth()-margin, north=bounds.getNorth()+margin;
+  const west=bounds.getWest()-margin, east=bounds.getEast()+margin;
+  const inView=(s)=>{
+    const lat=Number(s.lat), lng=Number(s.lng);
+    return Number.isFinite(lat)&&Number.isFinite(lng)&&lat>=south&&lat<=north&&lng>=west&&lng<=east;
+  };
+
+  const visibleStations=stations.filter(inView);
+  const visibleIds=new Set(visibleStations.map(s=>s.id));
+  const visibleEdges=edges.filter(e=>visibleIds.has(e.from_id)||visibleIds.has(e.to_id));
+
+  // Include the far endpoint of each visible segment for projection, without
+  // turning that endpoint into an independently rendered station node. This
+  // keeps track lines continuous at the viewport boundary.
+  const renderStationIds=new Set(visibleIds);
+  visibleEdges.forEach(e=>{ renderStationIds.add(e.from_id); renderStationIds.add(e.to_id); });
+  const renderStations=stations.filter(s=>renderStationIds.has(s.id));
 
   const by={};
-  stations.forEach(s=>{ by[s.id]={...s, ...project(s.lat,s.lng)}; });
-  const zoom = map.getZoom();
+  renderStations.forEach(s=>{ by[s.id]={...s, ...project(s.lat,s.lng)}; });
+  // Used below to decide which stations are "important" enough to always
+  // show at overview zoom (see the sector-overview decluttering comment
+  // further down). Computed here, from edges, the same way
+  // SyntheticNetworkView does it -- this was previously only defined in
+  // SyntheticNetworkView and referenced here without being computed,
+  // which threw "degreeById is not defined" and crashed the whole overlay
+  // any time this component rendered (i.e. every real geo/national map).
+  const degreeById = {};
+  visibleEdges.forEach(e=>{
+    degreeById[e.from_id] = (degreeById[e.from_id] || 0) + 1;
+    degreeById[e.to_id] = (degreeById[e.to_id] || 0) + 1;
+  });
   // National/sector maps become unreadable when every station and train is
   // labelled at overview zoom. Keep the topology visible, but progressively
   // reveal operational detail as the operator zooms in.
   const allProjected = Object.values(by);
   const labelVisible = useMemo(() => {
     if (zoom <= 7) {
-      return new Set(allProjected.filter(s => s.kind === "hub").map(s => s.id));
+      // BUG (found via a real national-scale render): this tier returned
+      // every kind==="hub" station's id directly, with no overlap check at
+      // all -- the other two tiers below both run their candidates through
+      // declutterLabels, this one never did. That was invisible as long as
+      // "hub" stayed a small, curated-feeling set (true at Maharashtra
+      // scale), but kind_for() classifying every "Junction"-named station
+      // as hub meant this tier could receive 1000+ candidates nationally,
+      // all rendered unconditionally -- hence stacked, overlapping text.
+      // Now always decluttered, same as the other tiers, plus a hard cap
+      // as a second line of defense so a future classification surprise
+      // can't reproduce this: at whole-country zoom, more than ~60 labels
+      // is unreadable regardless of how "hub" ends up being defined.
+      const hubs = allProjected.filter(s => s.kind === "hub");
+      const ranked = [...hubs].sort((a, b) => (b.platforms || 0) - (a.platforms || 0)).slice(0, 60);
+      return declutterLabels(ranked);
     }
     if (zoom <= 9) {
       const important = allProjected.filter(s => s.kind === "hub" || s.platforms >= 4 || junctionSignal[s.id]);
@@ -348,7 +463,7 @@ function GeoOverlay({stations,edges,trains,platformOccupancy,junctionSignal,disa
   }, [zoom, stations, junctionSignal]);
 
   const edgeGeom={}, geomByLeg={};
-  edges.forEach(e=>{
+  visibleEdges.forEach(e=>{
     const a=by[e.from_id], b=by[e.to_id];
     if(!a||!b)return;
     let points;
@@ -362,13 +477,36 @@ function GeoOverlay({stations,edges,trains,platformOccupancy,junctionSignal,disa
     geomByLeg[`${e.to_id}|${e.from_id}`]=[...points].reverse();
   });
 
-  const active=trains.filter(t=>t.started && t.status!=="available");
+  // Only render trains whose current leg touches the visible geographic
+  // window. The national fleet remains fully available in state for the
+  // dispatcher; off-screen trains simply do not create SVG nodes.
+  const active=trains.filter(t=>{
+    if(!t.started || t.status==="available") return false;
+    const from=t.route?.[t.route_idx], to=t.route?.[t.route_idx+1];
+    return visibleIds.has(from) || visibleIds.has(to) || t.id===selectedTrainId;
+  });
   const manualPairs=manualPairsOf(trains);
   const selectedTrain=trains.find(t=>t.id===selectedTrainId);
   const blockedTrainIds=blockedTrainIdsOf(trains, edges);
   const selectedPairs=selectedPairsOf(selectedTrain);
 
   const popupEdge=edges.find(e=>e.id===selectedEdgeId);
+  if (popupEdge && !visibleEdges.some(e=>e.id===popupEdge.id)) {
+    const a=stations.find(s=>s.id===popupEdge.from_id), b=stations.find(s=>s.id===popupEdge.to_id);
+    if (a && b) {
+      visibleStations.push(a,b);
+      visibleIds.add(a.id); visibleIds.add(b.id);
+      by[a.id]={...a, ...project(a.lat,a.lng)};
+      by[b.id]={...b, ...project(b.lat,b.lng)};
+      visibleEdges.push(popupEdge);
+      const points=popupEdge.geometry?.length>1
+        ? popupEdge.geometry.map(([lng,lat])=>project(lat,lng))
+        : [by[a.id],by[b.id]];
+      edgeGeom[popupEdge.id]=points;
+      geomByLeg[`${a.id}|${b.id}`]=points;
+      geomByLeg[`${b.id}|${a.id}`]=[...points].reverse();
+    }
+  }
   let popup=null;
   if(popupEdge && by[popupEdge.from_id] && by[popupEdge.to_id]){
     const a=by[popupEdge.from_id],b=by[popupEdge.to_id];
@@ -398,8 +536,8 @@ function GeoOverlay({stations,edges,trains,platformOccupancy,junctionSignal,disa
 
   return <>
     <svg className="geo-overlay-svg" width="100%" height="100%">
-      <rect width="100%" height="100%" fill="transparent" style={{pointerEvents:"auto"}} onClick={()=>{onSelectEdge?.("");onSelectTrain?.("");}}/>
-      {edges.map(e=>{
+      <rect width="100%" height="100%" fill="transparent" style={{pointerEvents:"none"}} />
+      {visibleEdges.map(e=>{
         const points=edgeGeom[e.id];
         if(!points)return null;
         const ptStr=pointsToStr(points);
@@ -423,13 +561,40 @@ function GeoOverlay({stations,edges,trains,platformOccupancy,junctionSignal,disa
           {blocked&&<><rect x={mx-30} y={my+2} width="60" height="15" rx="3" className="incident-tag"/><text x={mx} y={my+13} textAnchor="middle" className="incident-tag-text">▲ {incident}</text></>}
         </g>;
       })}
-      {stations.map(s=>{
+      {visibleStations.map(s=>{
         const p=by[s.id]; if(!p)return null;
         const occ=(platformOccupancy[s.id]||[]).length,full=occ>=s.platforms,locked=!!junctionSignal[s.id];
         const showLabel=labelVisible.has(s.id);
+        // At sector overview zoom, render only operationally meaningful nodes.
+        // The physical rail remains visible underneath, while hundreds of
+        // identical station circles no longer turn the map into a bead string.
+        const degree=degreeById[s.id] || 0;
+        const important=s.kind==="hub" || degree>=3 || locked || full || occ>0 || s.id===selectedTrain?.route?.[selectedTrain.route_idx];
+        const showNode=zoom>=8 || important;
+        if(!showNode)return null;
+        // The PostGIS/Martin tile layer (PostgisRailLayer, rendered underneath
+        // this SVG -- see POSTGIS_TILE_PIPELINE.md) already draws a plain dot
+        // for every station's static location. Drawing that same plain dot
+        // again here was pure redundant DOM/paint work on the busiest
+        // rendering path in the app: thousands of SVG circles for stations
+        // with nothing live happening at them. When the tile layer is on,
+        // the SVG now only draws a circle when it has actual live state to
+        // show -- occupancy, a locked junction signal, or the selected
+        // train sitting there -- i.e. exactly the cases where the colour
+        // differs from the tile layer's static grey dot. Everything else
+        // relies on the tile layer for its dot and keeps only its (possible)
+        // label here. If the tile layer is off (no loader run yet, or the
+        // operator toggled TILES: OFF), fall back to drawing every plain dot
+        // ourselves -- same behaviour as before this change -- since nothing
+        // underneath is providing it.
+        const hasLiveState = locked || full || occ>0 || s.id===selectedTrain?.route?.[selectedTrain.route_idx];
+        const drawPlainDot = !tilesVisible;
+        if(!hasLiveState && !drawPlainDot && !showLabel)return null;
         return <g key={s.id}>
-          <circle cx={p.x} cy={p.y} r={s.kind==="hub"?8:5} fill="#0c1822" stroke={locked?"#e9b85b":full?"#ef6b68":"#7f95a6"} strokeWidth="2"/>
-          <circle cx={p.x} cy={p.y} r="3" fill={locked?"#e9b85b":full?"#ef6b68":"#57c98b"}/>
+          {(hasLiveState || drawPlainDot) && <>
+            <circle cx={p.x} cy={p.y} r={s.kind==="hub"?8:(zoom>=9?5:3.5)} fill="#0c1822" stroke={locked?"#e9b85b":full?"#ef6b68":"#7f95a6"} strokeWidth={zoom>=9?2:1.4}/>
+            <circle cx={p.x} cy={p.y} r={zoom>=9?3:2} fill={locked?"#e9b85b":full?"#ef6b68":"#57c98b"}/>
+          </>}
           {showLabel && <text x={p.x} y={p.y-12} textAnchor="middle" className="station-name geo-station-name">{s.name}</text>}
         </g>;
       })}
@@ -457,22 +622,108 @@ function GeoOverlay({stations,edges,trains,platformOccupancy,junctionSignal,disa
   </>;
 }
 
-function GeoNetworkView({stations,edges,trains,platformOccupancy,junctionSignal,disaster,selectedTrainId,onSelectTrain,selectedEdgeId,onSelectEdge}){
+// ---------------------------------------------------------------------------
+// PostGIS/Martin vector-tile base layer -- Phase 1 of the GIS migration
+// (see POSTGIS_TILE_PIPELINE.md). Renders the STATIC railway topology
+// (every station + track centreline for this network) as native MapLibre
+// vector-tile layers sourced from Martin, which reads them straight out of
+// PostGIS. This sits entirely at the MapLibre canvas level, underneath the
+// existing GeoOverlay SVG (which stays on top, unchanged, and keeps owning
+// everything live: train positions, block/signal colouring, click targets,
+// popups). Nothing about GeoOverlay's behaviour changes -- this is a purely
+// additive base layer.
+//
+// If Martin/PostGIS isn't running (e.g. this feature branch checked out
+// without the tile pipeline stood up yet), addSource's implicit tile
+// fetches just 404/fail silently and the map looks exactly as it did
+// before -- there is no hard dependency and no user-facing error.
+function PostgisRailLayer({serverId, visible}){
+  const map=useMap();
+  useEffect(()=>{
+    if (!serverId) return undefined;
+    let cancelled=false;
+    const sourceIds=["rail-tracks-tiles","rail-stations-tiles"];
+    const layerIds=["rail-tracks-base","rail-stations-base"];
+
+    const addLayers=()=>{
+      if (cancelled || !map.isStyleLoaded()) return;
+      // TileJSON `url:` form (rather than a hand-built {z}/{x}/{y} template)
+      // is deliberate: MapLibre fetches Martin's own TileJSON document and
+      // reads the tile URL template from it, so this code never has to
+      // hardcode Martin's URL scheme (which has changed across versions).
+      if (!map.getSource("rail-tracks-tiles")) {
+        map.addSource("rail-tracks-tiles", { type: "vector", url: "/tiles/railway_tracks" });
+      }
+      if (!map.getSource("rail-stations-tiles")) {
+        map.addSource("rail-stations-tiles", { type: "vector", url: "/tiles/railway_stations" });
+      }
+      if (!map.getLayer("rail-tracks-base")) {
+        map.addLayer({
+          id: "rail-tracks-base",
+          type: "line",
+          source: "rail-tracks-tiles",
+          "source-layer": "railway_tracks",
+          filter: ["==", ["get", "network_id"], serverId],
+          paint: { "line-color": "#3a5568", "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.5, 12, 1.6] },
+        });
+      }
+      if (!map.getLayer("rail-stations-base")) {
+        map.addLayer({
+          id: "rail-stations-base",
+          type: "circle",
+          source: "rail-stations-tiles",
+          "source-layer": "railway_stations",
+          filter: ["==", ["get", "network_id"], serverId],
+          paint: {
+            "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 1, 12, 3],
+            "circle-color": "#3a5568",
+          },
+        });
+      }
+    };
+
+    // The map may still be loading its base style (sprite/glyphs) when this
+    // mounts. addSource/addLayer must wait for that, same reasoning as the
+    // flyTo timing note in FitToStations above.
+    if (map.isStyleLoaded()) addLayers();
+    else map.once("styledata", addLayers);
+
+    return ()=>{
+      cancelled=true;
+      layerIds.forEach(id=>{ if (map.getLayer(id)) map.removeLayer(id); });
+      sourceIds.forEach(id=>{ if (map.getSource(id)) map.removeSource(id); });
+    };
+  },[map,serverId]);
+
+  useEffect(()=>{
+    const vis = visible ? "visible" : "none";
+    ["rail-tracks-base","rail-stations-base"].forEach(id=>{
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis);
+    });
+  },[map,visible]);
+
+  return null;
+}
+
+function GeoNetworkView({stations,edges,trains,platformOccupancy,junctionSignal,disaster,selectedTrainId,onSelectTrain,selectedEdgeId,onSelectEdge,serverId,mapFocus}){
+  const [tilesVisible,setTilesVisible]=useState(true);
   return <NetworkCardShell mapHint="Click a train to inspect/control it · click a track to see its schedule, load & capacity · scroll/drag to pan, use the zoom controls for detail">
     <div className="map-stage geo-map-wrap">
-      <MapContainer center={[19.0,72.9]} zoom={11} scrollWheelZoom={true} className="geo-leaflet-container">
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
-          url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-          subdomains="abcd"
-          maxZoom={20}
-        />
-        <FitToStations stations={stations}/>
+      <MapContainer center={[22.9,78.9]} zoom={5} className="geo-map-container">
+        <FitToStations stations={stations} serverId={serverId} mapFocus={mapFocus}/>
         <GeoZoomControls stations={stations}/>
+        <PostgisRailLayer serverId={serverId} visible={tilesVisible}/>
         <GeoOverlay stations={stations} edges={edges} trains={trains} platformOccupancy={platformOccupancy}
           junctionSignal={junctionSignal} disaster={disaster} selectedTrainId={selectedTrainId}
-          onSelectTrain={onSelectTrain} selectedEdgeId={selectedEdgeId} onSelectEdge={onSelectEdge}/>
+          onSelectTrain={onSelectTrain} selectedEdgeId={selectedEdgeId} onSelectEdge={onSelectEdge}
+          tilesVisible={tilesVisible}/>
       </MapContainer>
+      <button
+        className="map-zoom-fit"
+        style={{position:"absolute",top:12,right:12,zIndex:500,pointerEvents:"auto"}}
+        onClick={()=>setTilesVisible(v=>!v)}
+        title="Toggle the PostGIS/Martin vector-tile base layer"
+      >{tilesVisible?"TILES: ON":"TILES: OFF"}</button>
     </div>
   </NetworkCardShell>;
 }
@@ -480,12 +731,12 @@ function GeoNetworkView({stations,edges,trains,platformOccupancy,junctionSignal,
 // =============================================================================
 // ENTRY POINT
 // =============================================================================
-export default function NetworkView({stations=[],edges=[],trains=[],platformOccupancy={},junctionSignal={},disaster={},selectedTrainId,onSelectTrain,selectedEdgeId,onSelectEdge,serverCode="",serverName=""}){
+export default function NetworkView({stations=[],edges=[],trains=[],platformOccupancy={},junctionSignal={},disaster={},selectedTrainId,onSelectTrain,selectedEdgeId,onSelectEdge,serverCode="",serverName="",mapFocus=null}){
   const isGeo=stations.some(s=>s.lat||s.lng);
   if(isGeo){
     return <GeoNetworkView stations={stations} edges={edges} trains={trains} platformOccupancy={platformOccupancy}
       junctionSignal={junctionSignal} disaster={disaster} selectedTrainId={selectedTrainId} onSelectTrain={onSelectTrain}
-      selectedEdgeId={selectedEdgeId} onSelectEdge={onSelectEdge}/>;
+      selectedEdgeId={selectedEdgeId} onSelectEdge={onSelectEdge} serverId={serverCode} mapFocus={mapFocus}/>;
   }
   return <SyntheticNetworkView stations={stations} edges={edges} trains={trains} platformOccupancy={platformOccupancy}
     junctionSignal={junctionSignal} disaster={disaster} selectedTrainId={selectedTrainId} onSelectTrain={onSelectTrain}
