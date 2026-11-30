@@ -68,7 +68,11 @@
   "station_fixes": {
     "corrected": [
       "Barabani",
-      "Manmad Junction"
+      "Manmad Junction",
+      "Ambiyapur",
+      "Chalvada",
+      "Sahari",
+      "Purandarpur"
     ],
     "added": [
       "VSH",
@@ -77,7 +81,23 @@
       "NEU",
       "VDLR",
       "BDTS",
-      "BSB"
+      "BSB",
+      "CBE",
+      "KPD",
+      "MDU",
+      "MYS",
+      "MSB",
+      "TEL",
+      "MAO",
+      "FZR",
+      "AIRL",
+      "RABE",
+      "GNSL",
+      "KPHN",
+      "TUH",
+      "REAI",
+      "GTNR",
+      "BNZ"
     ]
   },
   "stations": {
@@ -88,9 +108,9 @@
       "under construction / disused": 46
     },
     "duplicate_nodes_merged": 53,
-    "candidates": 9222,
+    "candidates": 9238,
     "foreign_border_stations": 28,
-    "attached_to_track": 9152,
+    "attached_to_track": 9168,
     "too_far_from_any_track": 70,
     "dropped_untagged_fragments": [
       [
@@ -99,20 +119,20 @@
       ]
     ]
   },
-  "station_graph_raw_edges": 10876,
+  "station_graph_raw_edges": 10885,
   "graph": {
-    "stations": 9122,
-    "edges": 10849,
+    "stations": 9138,
+    "edges": 10858,
     "connected_components": 1,
-    "largest_component_stations": 9122,
+    "largest_component_stations": 9138,
     "largest_component_share": 1.0,
     "degree_1": 206,
-    "degree_2": 6697,
-    "degree_3_plus": 2219,
-    "gap_bridged_edges": 162,
+    "degree_2": 6706,
+    "degree_3_plus": 2226,
+    "gap_bridged_edges": 164,
     "freight_corridor_edges": 58,
     "other_components": []
   },
-  "build_seconds": 63.8,
+  "build_seconds": 36.2,
   "note": "Topology from shared OSM vertices (no crossing-based noding); direction-checked near-miss snapping and gap bridging (every repair link is listed in india_topology_qa.geojson); Indian Railways stations only; duplicate station nodes merged; no edges dropped for being short."
 }

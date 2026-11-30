@@ -601,7 +601,7 @@ def apply_station_fixes(rows, report):
         r = by_id.get(str(c['osm_id']))
         if r:
             r.update({k: c[k] for k in ('name', 'ref', 'zone') if k in c})
-            corrected.append(c['name'])
+            corrected.append(r['name'])
     added = []
     for s in fixes.get('additions', []):
         rows.append({'osm_id': str(s['osm_id']), 'name': s['name'], 'name_hi': s.get('name_hi', ''), 'ref': s['ref'],
