@@ -23,6 +23,7 @@ class Station:
     ref: str = ""       # Indian Railways station code (e.g. NDLS), when known
     zone: str = ""      # operating zone (e.g. NR, CR), when known
     name_hi: str = ""   # Hindi name (OSM name:hi), when known
+    region: str = ""    # simulation region (e.g. mumbai), when the station is in one
 
     def to_dict(self):
         return asdict(self)

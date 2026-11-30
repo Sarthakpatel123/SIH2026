@@ -14,7 +14,7 @@ from .simulation import SimulationEngine
 from .network import fmt_clock
 from .optimizer import what_if_compare
 from .network_catalog import SERVERS_REGISTRY, DEFAULT_SERVER_ID, GEO_SERVER_IDS, list_servers_info
-from .network_india_full import TIMETABLE_ZONES
+from .network_india_full import INDIA_FULL_REGIONS, TIMETABLE_ZONES
 from .zones import zone_summaries
 from .schemas import (
     RunRequest, SpeedRequest, OptimizerRequest, DisasterRequest,
@@ -115,7 +115,7 @@ async def _tick_loop():
 
         engine = get_active_engine()
         if engine.running or manager.active:
-            await manager.broadcast(_state_dynamic_payload(engine))
+            await manager.broadcast(_state_dynamic_payload(engine, full=False, broadcast=True))
 
         if world_manager.active:
             # Large topology/geometry is immutable for the session; only send
@@ -215,8 +215,9 @@ def _topology_for(server_id: str) -> Dict:
         eng = engines_pool[server_id]
         body = json.dumps({
             "server_id": eng.server_id,
-            # Zone facts for the zone pages (empty for the synthetic demo networks).
+            # Zone and region facts for their pages (empty for the synthetic demo networks).
             "zones": zone_summaries(eng.stations, eng.edges, TIMETABLE_ZONES),
+            "regions": INDIA_FULL_REGIONS if eng.server_id == DEFAULT_SERVER_ID else [],
             "stations": [s.to_dict() for s in eng.stations],
             "edges": [
                 {
@@ -260,14 +261,43 @@ def _state_static_payload(eng) -> dict:
         "topology_version": _topology_for(eng.server_id)["etag"].strip('"'),
     }
 
-def _train_live_dict(t) -> dict:
+def _train_live_dict(t, with_route: bool = True) -> dict:
     d = t.to_dict()
     d.pop("base_route", None)  # static working pattern; route already carries the live path
+    if not with_route:
+        d.pop("route", None)
     return d
 
 
-def _state_dynamic_payload(eng) -> dict:
-    """Compact live state for /ws/state after topology has been sent."""
+# Routes are most of a tick's size (173 trains x ~80 stations), yet change
+# only on a reroute or turnaround. Each broadcast carries a train's route only
+# when it differs from the previous broadcast; a client that connects (or a
+# server switch) gets every route once. Routes are always replaced, never
+# edited in place, so identity plus length and ends identifies one.
+_ROUTE_SENT: Dict[str, Dict[str, tuple]] = {}
+
+
+def _route_sig(route) -> tuple:
+    return (id(route), len(route), route[0] if route else None, route[-1] if route else None)
+
+
+def _state_dynamic_payload(eng, full: bool = True, broadcast: bool = False) -> dict:
+    """Compact live state for /ws/state after topology has been sent.
+
+    full=False omits routes unchanged since the previous broadcast. Only a
+    payload that goes to every client (broadcast=True) updates that record;
+    a snapshot for one newly connected client must not, or the others would
+    miss a route that changed in between."""
+    sent = _ROUTE_SENT.setdefault(eng.server_id, {})
+    live_trains = []
+    for t in eng.trains:
+        if t.status == "completed":
+            continue
+        sig = _route_sig(t.route)
+        with_route = full or sent.get(t.id) != sig
+        if broadcast:
+            sent[t.id] = sig
+        live_trains.append(_train_live_dict(t, with_route))
     eng._recompute_freight_loads()
     total_delay = sum(t.delay for t in eng.trains)
     counts = {"running": 0, "waiting": 0, "dwelling": 0, "arrived": 0, "held": 0, "scheduled": 0, "returning": 0, "available": 0, "completed": 0}
@@ -300,7 +330,7 @@ def _state_dynamic_payload(eng) -> dict:
         # listing every one of India's 9k stations made each tick ~400 KB.
         "junction_signal": {sid: True for sid in getattr(eng, "junction_station_ids", [])
                             if eng.junction_locks.get(sid, 0) > eng.tick_count},
-        "trains": [_train_live_dict(t) for t in eng.trains if t.status != "completed"],
+        "trains": live_trains,
         "service_stats": {
             "completed_workings": sum(t.completed_services for t in eng.trains),
             "passenger_workings": sum(t.completed_services for t in eng.trains if t.type == "passenger"),
@@ -315,7 +345,7 @@ def _state_dynamic_payload(eng) -> dict:
 async def _broadcast_state_snapshot(eng):
     """Tell every /ws/state client the selected server's topology, then live data."""
     await manager.broadcast(_state_static_payload(eng))
-    await manager.broadcast(_state_dynamic_payload(eng))
+    await manager.broadcast(_state_dynamic_payload(eng, full=True, broadcast=True))
 
 
 @app.websocket("/ws/state")
