@@ -1,0 +1,47 @@
+{
+  "about": "Fixes to the OpenStreetMap station extract, applied by build_full_india.py before stations are attached to the track. 'corrections' change a point record that carries the wrong name or code. 'additions' are stations the point extract lacks because OpenStreetMap maps them only as a station area; each is attached to the nearest track like any other station. Coordinates are from each station's Wikipedia article. Addition ids are fixed numbers far above real OSM node ids, so station ids stay stable between builds.",
+  "corrections": [
+    {
+      "osm_id": 797804991,
+      "name": "Barabani",
+      "ref": "BBI",
+      "zone": "ER",
+      "why": "Barabani near Asansol (Wikidata Q60220849) is tagged in OSM as 'Barabanki Junction' with code BBK, the code of the real Barabanki Junction near Lucknow."
+    },
+    {
+      "osm_id": 6171493086,
+      "name": "Manmad Junction",
+      "ref": "MMR",
+      "why": "The OSM point has no station code."
+    }
+  ],
+  "additions": [
+    {"osm_id": 99000000001, "name": "Vashi", "ref": "VSH", "zone": "CR", "lat": 19.0632, "lon": 72.9988},
+    {"osm_id": 99000000002, "name": "Sanpada", "ref": "SNCR", "zone": "CR", "lat": 19.0660, "lon": 73.0096},
+    {"osm_id": 99000000003, "name": "Juinagar", "ref": "JNJ", "zone": "CR", "lat": 19.0560, "lon": 73.0178},
+    {"osm_id": 99000000004, "name": "Nerul", "ref": "NEU", "zone": "CR", "lat": 19.0336, "lon": 73.0181},
+    {"osm_id": 99000000005, "name": "Wadala Road", "ref": "VDLR", "zone": "CR", "lat": 19.0160, "lon": 72.8588},
+    {"osm_id": 99000000006, "name": "Bandra Terminus", "ref": "BDTS", "zone": "WR", "lat": 19.0626444, "lon": 72.8410889},
+    {"osm_id": 99000000007, "name": "Varanasi Junction", "ref": "BSB", "zone": "NR", "lat": 25.32694, "lon": 82.98639}
+  ],
+  "track_links": [
+    {
+      "name": "Harbour Line",
+      "from": [73.0832, 19.0139],
+      "to": [73.0894, 19.0087],
+      "why": "OSM's Harbour Line stops short of Khandeshwar: ~0.9 km of the Kharghar - Panvel line is unmapped, so Belapur had no track to Panvel."
+    },
+    {
+      "name": "Harbour Line",
+      "from": [73.1068, 19.0029],
+      "to": [73.1177, 18.9941],
+      "why": "The same line's last ~1.4 km into Panvel is unmapped."
+    },
+    {
+      "name": "Harbour Line",
+      "from": [73.121587, 18.99022],
+      "to": [73.122732, 18.99005],
+      "why": "Panvel's Harbour Line platforms lie ~150 m from the station point, beyond the distance the build attaches tracks to a station; this joins them to the line beside the station, as the crossovers there do."
+    }
+  ]
+}

@@ -1,16 +1,21 @@
 {
+  "track_links": [
+    "Harbour Line: 870 m",
+    "Harbour Line: 1509 m",
+    "Harbour Line: 122 m"
+  ],
   "tracks": {
-    "osm_ways": 100583,
+    "osm_ways": 100586,
     "skipped_by_type": {},
-    "vertices": 1006499,
+    "vertices": 1006505,
     "nodes": 880887,
-    "segments": 905604,
+    "segments": 905607,
     "pieces_before_repair": 621,
     "pieces_after_snapping": 224,
     "pieces_after_bridging": 25,
     "largest_piece_share_of_nodes": 0.9991
   },
-  "dangling_ends_before_repair": 20927,
+  "dangling_ends_before_repair": 20926,
   "near_miss_snaps": 3010,
   "gap_bridges": {
     "between_pieces": 164,
@@ -60,6 +65,21 @@
       ]
     }
   ],
+  "station_fixes": {
+    "corrected": [
+      "Barabani",
+      "Manmad Junction"
+    ],
+    "added": [
+      "VSH",
+      "SNCR",
+      "JNJ",
+      "NEU",
+      "VDLR",
+      "BDTS",
+      "BSB"
+    ]
+  },
   "stations": {
     "source_records": 10254,
     "excluded": {
@@ -68,9 +88,9 @@
       "under construction / disused": 46
     },
     "duplicate_nodes_merged": 53,
-    "candidates": 9215,
+    "candidates": 9222,
     "foreign_border_stations": 28,
-    "attached_to_track": 9145,
+    "attached_to_track": 9152,
     "too_far_from_any_track": 70,
     "dropped_untagged_fragments": [
       [
@@ -79,20 +99,20 @@
       ]
     ]
   },
-  "station_graph_raw_edges": 10858,
+  "station_graph_raw_edges": 10876,
   "graph": {
-    "stations": 9115,
-    "edges": 10831,
+    "stations": 9122,
+    "edges": 10849,
     "connected_components": 1,
-    "largest_component_stations": 9115,
+    "largest_component_stations": 9122,
     "largest_component_share": 1.0,
-    "degree_1": 207,
+    "degree_1": 206,
     "degree_2": 6697,
-    "degree_3_plus": 2211,
+    "degree_3_plus": 2219,
     "gap_bridged_edges": 162,
     "freight_corridor_edges": 58,
     "other_components": []
   },
-  "build_seconds": 42.5,
+  "build_seconds": 63.8,
   "note": "Topology from shared OSM vertices (no crossing-based noding); direction-checked near-miss snapping and gap bridging (every repair link is listed in india_topology_qa.geojson); Indian Railways stations only; duplicate station nodes merged; no edges dropped for being short."
 }
