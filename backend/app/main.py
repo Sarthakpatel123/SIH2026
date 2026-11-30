@@ -14,6 +14,8 @@ from .simulation import SimulationEngine
 from .network import fmt_clock
 from .optimizer import what_if_compare
 from .network_catalog import SERVERS_REGISTRY, DEFAULT_SERVER_ID, GEO_SERVER_IDS, list_servers_info
+from .network_india_full import TIMETABLE_ZONES
+from .zones import zone_summaries
 from .schemas import (
     RunRequest, SpeedRequest, OptimizerRequest, DisasterRequest,
     FreightOrderRequest, WhatIfRequest, HoldRequest, RouteRequest, TrackControlRequest,
@@ -213,6 +215,8 @@ def _topology_for(server_id: str) -> Dict:
         eng = engines_pool[server_id]
         body = json.dumps({
             "server_id": eng.server_id,
+            # Zone facts for the zone pages (empty for the synthetic demo networks).
+            "zones": zone_summaries(eng.stations, eng.edges, TIMETABLE_ZONES),
             "stations": [s.to_dict() for s in eng.stations],
             "edges": [
                 {
