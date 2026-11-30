@@ -105,6 +105,7 @@ class SimulationEngine:
         self._next_freight_seq = 1
         self.junction_locks: Dict[str, int] = {}
         self._reroute_after: Dict[str, int] = {}  # train id -> first tick it may try another congestion reroute
+        self._freight_cycle = self._timetabled_freight()
         self.routing_stats = {"route_requests": len(self.trains), "safe_routes": len(self.trains), "failed_routes": 0, "routes_calculated": len(self.trains), "successful_reroutes": 0, "failed_reroutes": 0, "manual_routes": 0}
         self._log(f"[{self.server_name}] Simulation initialized. {len(self.stations)} stations, {len(self.edges)} track segments, {len(self.trains)} scheduled services.", "info")
 
@@ -155,8 +156,13 @@ class SimulationEngine:
         self.platform_occupancy = {s.id: set() for s in self.stations}
         self.junction_locks = {}
         self._reroute_after = {}
+        self._freight_cycle = self._timetabled_freight()
         self.routing_stats = {"route_requests": len(self.trains), "safe_routes": len(self.trains), "failed_routes": 0, "routes_calculated": len(self.trains), "successful_reroutes": 0, "failed_reroutes": 0, "manual_routes": 0}
         self._log(f"[{self.server_name}] Simulation reset.", "info")
+
+    def _timetabled_freight(self) -> Dict[str, tuple]:
+        """Seeded freight rakes and what they carry outward; they cycle."""
+        return {t.id: (t.service_id, t.cargo, t.quantity) for t in self.trains if t.type == "freight"}
 
     def fork(self) -> "SimulationEngine":
         """Deep-copy engine state into a fresh, detached engine (used for what-if runs)."""
@@ -199,6 +205,7 @@ class SimulationEngine:
         clone._next_freight_seq = self._next_freight_seq
         clone.junction_locks = copy.deepcopy(self.junction_locks)
         clone._reroute_after = dict(self._reroute_after)
+        clone._freight_cycle = dict(self._freight_cycle)
         clone.routing_stats = copy.deepcopy(self.routing_stats)
         return clone
 
@@ -771,6 +778,57 @@ class SimulationEngine:
         self.routing_stats["safe_routes"] += 1
         return True
 
+    # What a timetabled empty working carries on its way back.
+    _RELOAD = {"Empty coal wagons": ("Coal", 165.0), "Empty wagons": ("Grain", 140.0),
+               "Empty container flats": ("Containers", 120.0)}
+
+    def _start_freight_cycle_leg(self, tr: Train, origin: str) -> bool:
+        """Next leg of a timetabled freight rake: back from where it unloaded,
+        or out again from where it loads. False if it cannot run either."""
+        service, cargo, quantity = self._freight_cycle[tr.id]
+        outward = tr.base_route
+        if not outward or len(outward) < 2:
+            return False
+        if origin == outward[-1]:
+            route, loaded = list(reversed(outward)), False
+        elif origin == outward[0]:
+            route, loaded = list(outward), True
+        else:
+            return False
+        if not self._route_is_clear(route):
+            route = find_alt_path(self.edges, origin, route[-1], avoid_edge_id="__none__", avoid_blocked=True)
+            if not route or len(route) < 2:
+                return False
+        if loaded:
+            tr.service_id, tr.cargo, tr.quantity = service, cargo, quantity
+        else:
+            tr.service_id = f"{service} RETURN"
+            tr.cargo, tr.quantity = self._RELOAD.get(cargo, ("Empty wagons", 35.0))
+        tr.working_cycle += 1
+        tr.route = route
+        tr.route_idx = 0
+        tr.progress = 0.0
+        tr.started = False
+        tr.dep_tick = self.tick_count
+        tr.status = "scheduled"
+        tr.returning_home = False
+        tr.manual_route = tr.manual_hold = tr.rerouted = tr.safety_hold = False
+        tr.delay = 0.0
+        tr.actual_arrival = 0.0
+        tr.waiting_since_tick = 0
+        tr.waiting_reason = ""
+        tr.auto_routing_attempts = 0
+        travel = sum(e.length / max(tr.speed, 0.01)
+                     for e in (self._find_edge(a, b) for a, b in zip(route, route[1:])) if e)
+        dwells = max(0, len(route) - 2) * MIN_DWELL_TICKS.get(tr.type, DEFAULT_DWELL_TICKS)
+        tr.scheduled_arrival = self.sim_time + travel + dwells
+        self._log(
+            f"{service} {'loaded again' if loaded else 'unloaded'} at {self._station_name(origin)}; "
+            f"{tr.service_id} now runs to {self._station_name(route[-1])} with {tr.cargo.lower()}.",
+            "freight",
+        )
+        return True
+
     def _assign_freight_load(self, tr: Train):
         """Randomly load a freight working with goods when it departs.
         Only called for freight trains that don't already have an explicit
@@ -833,16 +891,16 @@ class SimulationEngine:
             return
 
         if tr.type == "freight":
-            # A freight working is a one-shot delivery for a specific order:
-            # once it arrives it does NOT automatically form a new working
-            # and go back into rotation like a passenger service. But the
-            # physical consist is still sitting right there at the delivery
-            # station, so it becomes AVAILABLE for reuse -- add_freight_order()
-            # picks up any AVAILABLE freight consist whose current location
-            # matches a new order's origin instead of always spawning a new
-            # train. (An earlier version marked freight "completed" and never
-            # returned it to service, which silently broke that reuse path
-            # and left delivered consists piling up in memory forever.)
+            # Timetabled freight cycles like a real rake: unload, run back
+            # (empties go back loaded), load again. Without this every seeded
+            # freight train sat idle after its first trip, and within a
+            # simulated day the network had no freight moving at all.
+            if tr.id in self._freight_cycle and self._start_freight_cycle_leg(tr, final_station):
+                return
+            # A dispatcher-booked working is a one-shot delivery: the consist
+            # stays where it delivered and becomes AVAILABLE, and
+            # add_freight_order() reuses any AVAILABLE consist standing at a
+            # new order's origin instead of always spawning a new train.
             tr.status = "available"
             tr.returning_home = False
             tr.route = [final_station]
@@ -1507,6 +1565,13 @@ class SimulationEngine:
                         if edge is None or edge.blocked:
                             continue
                         if not edge.has_room(winner.id):
+                            continue
+                        # A train queued for this section may have been rerouted
+                        # in the same tick. Granting it the old section would let
+                        # it run its new route while still holding this one, a
+                        # phantom occupation that is never released.
+                        frm, to = winner.current_leg()
+                        if winner.progress > 0 or not frm or self._find_edge(frm, to) is not edge:
                             continue
                         # Final safety gate before resource grant.
                         if not self._proactive_dispatch_check(winner):

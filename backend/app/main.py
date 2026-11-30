@@ -536,6 +536,10 @@ async def track_control(req: TrackControlRequest):
 @app.post("/api/freight-order")
 async def freight_order(req: FreightOrderRequest):
     engine = get_active_engine()
+    if req.origin not in engine._station_by_id or req.destination not in engine._station_by_id:
+        return {"ok": False, "error": "Unknown station."}
+    if req.origin == req.destination:
+        return {"ok": False, "error": "Origin and destination are the same station."}
     try:
         result = engine.add_freight_order(req.origin, req.destination, req.cargo, req.quantity)
     except ValueError as e:
@@ -551,6 +555,8 @@ async def whatif(req: WhatIfRequest):
     """Runs the CP-SAT-backed what-if comparison on the active server."""
     engine = get_active_engine()
     edge_id = req.edge_id or engine.default_disaster_edge
+    if edge_id not in engine._edge_by_id:
+        return {"ok": False, "error": f"Section {edge_id} not found."}
     result = what_if_compare(engine, edge_id, req.duration_min, req.horizon_min)
     return result
 
