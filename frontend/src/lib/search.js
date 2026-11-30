@@ -23,6 +23,24 @@ export function searchStations(topo, query, limit = 8) {
   return hits.slice(0, limit).map((h) => h.s);
 }
 
+export function searchZones(topo, query, limit = 3) {
+  const q = norm(query);
+  if (!topo?.zones?.length || q.length < 2) return [];
+  const qCode = query.trim().toUpperCase();
+  const hits = [];
+  for (const z of topo.zones) {
+    const name = norm(z.name);
+    let score;
+    if (z.code.toUpperCase() === qCode) score = 0;
+    else if (name.startsWith(q) || name.includes(` ${q}`)) score = 1;
+    else if (norm(z.hq).startsWith(q)) score = 2;
+    else continue;
+    hits.push({ z, score });
+  }
+  hits.sort((a, b) => a.score - b.score || a.z.name.localeCompare(b.z.name));
+  return hits.slice(0, limit).map((h) => h.z);
+}
+
 export function searchTrains(trains, query, limit = 4) {
   const q = norm(query);
   if (!q) return [];

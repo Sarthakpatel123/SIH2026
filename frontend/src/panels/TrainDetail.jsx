@@ -3,8 +3,9 @@ import { api } from "../api";
 import StationPicker from "../components/StationPicker";
 import { trainWhere } from "./Fleet";
 import {
-  fmtDuration, fmtKm, fmtNum, stationName, trainStatusText, trainTypeLabel,
+  fmtDuration, fmtKm, fmtNum, stationName, trainStatusText, trainTypeLabel, zoneName,
 } from "../lib/network";
+import { zonesAhead } from "../lib/zones";
 
 function serviceTitle(sid) {
   const m = /^(\d{5})\s+(.+)$/.exec(sid || "");
@@ -26,6 +27,7 @@ export default function TrainDetail({ train, topo, act, pick, focusOn }) {
     if (upcoming.length < 6) upcoming.push({ id: route[k + 1], km });
   }
   const tone = held ? "is-danger" : train.status === "waiting" ? "is-caution" : "";
+  const zones = topo.zones?.length ? zonesAhead(train, topo).filter((z) => topo.zoneByCode.has(z)) : [];
 
   return (
     <div className="detail">
@@ -42,6 +44,17 @@ export default function TrainDetail({ train, topo, act, pick, focusOn }) {
         <dt>Still to run</dt><dd>{fmtKm(km)}, {Math.max(0, route.length - 1 - idx)} stops</dd>
         {train.type === "freight" && train.cargo && (<><dt>Load</dt><dd>{fmtNum(train.quantity)} t of {train.cargo.toLowerCase()}</dd></>)}
         {train.rerouted && (<><dt>Route</dt><dd>Diverted around a blocked or congested section</dd></>)}
+        {zones.length > 0 && (
+          <>
+            <dt>Zones ahead</dt>
+            <dd className="zone-links">
+              {zones.map((z, i) => (
+                <button key={`${z}-${i}`} type="button" className="link-btn" title={zoneName(z)}
+                  onClick={() => pick({ type: "zone", id: z })}>{z}</button>
+              ))}
+            </dd>
+          </>
+        )}
         {train.unit_id && train.unit_id !== train.service_id && (<><dt>Unit</dt><dd>{train.unit_id}</dd></>)}
       </dl>
 

@@ -7,8 +7,10 @@ WebSocket-driven engine and by disposable forks used for what-if comparison
 why step() never touches anything outside self.
 """
 import copy
+import heapq
 import math
 import random
+import re
 import time
 from typing import List, Dict, Optional, Set
 
@@ -19,7 +21,6 @@ from .network import (
     JUNCTION_STATION_IDS, compute_junction_ids,
 )
 from .optimizer import resolve_network_tick
-from .routing_engine import EdgeState, RouteWeights, find_best_route
 
 # Minimum scheduled halt at an intermediate station before a train may depart
 # again -- boarding/alighting for passenger services, longer for freight
@@ -103,6 +104,7 @@ class SimulationEngine:
         self.platform_occupancy: Dict[str, Set[str]] = {s.id: set() for s in self.stations}
         self._next_freight_seq = 1
         self.junction_locks: Dict[str, int] = {}
+        self._reroute_after: Dict[str, int] = {}  # train id -> first tick it may try another congestion reroute
         self.routing_stats = {"route_requests": len(self.trains), "safe_routes": len(self.trains), "failed_routes": 0, "routes_calculated": len(self.trains), "successful_reroutes": 0, "failed_reroutes": 0, "manual_routes": 0}
         self._log(f"[{self.server_name}] Simulation initialized. {len(self.stations)} stations, {len(self.edges)} track segments, {len(self.trains)} scheduled services.", "info")
 
@@ -117,11 +119,22 @@ class SimulationEngine:
         """
         self._edge_by_id = {e.id: e for e in self.edges}
         self._edge_by_pair = {}
+        self._adj_live: Dict[str, List] = {}
         for e in self.edges:
             self._edge_by_pair.setdefault(frozenset((e.from_id, e.to_id)), e)
+            self._adj_live.setdefault(e.from_id, []).append((e.to_id, e))
+            self._adj_live.setdefault(e.to_id, []).append((e.from_id, e))
 
     def _find_edge(self, s1: str, s2: str):
         return self._edge_by_pair.get(frozenset((s1, s2)))
+
+    def _route_is_clear(self, route: List[str]) -> bool:
+        """Every consecutive pair is joined by a section that is not blocked."""
+        for a, b in zip(route, route[1:]):
+            e = self._find_edge(a, b)
+            if e is None or e.blocked:
+                return False
+        return True
 
     # ---------------- logging ----------------
     def _log(self, text: str, level: str = "info"):
@@ -141,6 +154,7 @@ class SimulationEngine:
         self.events = []
         self.platform_occupancy = {s.id: set() for s in self.stations}
         self.junction_locks = {}
+        self._reroute_after = {}
         self.routing_stats = {"route_requests": len(self.trains), "safe_routes": len(self.trains), "failed_routes": 0, "routes_calculated": len(self.trains), "successful_reroutes": 0, "failed_reroutes": 0, "manual_routes": 0}
         self._log(f"[{self.server_name}] Simulation reset.", "info")
 
@@ -184,6 +198,7 @@ class SimulationEngine:
         clone.platform_occupancy = copy.deepcopy(self.platform_occupancy)
         clone._next_freight_seq = self._next_freight_seq
         clone.junction_locks = copy.deepcopy(self.junction_locks)
+        clone._reroute_after = dict(self._reroute_after)
         clone.routing_stats = copy.deepcopy(self.routing_stats)
         return clone
 
@@ -667,9 +682,21 @@ class SimulationEngine:
         return {"ok": True, "train_id": tr.id, "unit_id": tr.unit_id, "service_id": tr.service_id, "route": full}
 
     def _next_working_number(self, tr: Train) -> str:
-        """Generate a stable, human-readable service working number.
-        The physical unit keeps the same id; only its operating/service number changes."""
+        """Number the consist's next working. The physical unit keeps its id.
+
+        A numbered train comes back as its pair, the way Indian Railways
+        numbers return workings (12033 out, 12034 back); a local working named
+        after its two ends swaps them (PRYJ-CNB MEMU back as CNB-PRYJ MEMU).
+        Anything else gets the unit id with a working count."""
         tr.working_cycle += 1
+        sid = tr.service_id or ""
+        numbered = re.match(r"^(\d{5})(\s.+)$", sid)
+        if numbered:
+            n = int(numbered.group(1))
+            return f"{n + 1 if n % 2 else n - 1:05d}{numbered.group(2)}"
+        local = re.match(r"^([A-Z]+)-([A-Z]+)(\s.+)$", sid)
+        if local:
+            return f"{local.group(2)}-{local.group(1)}{local.group(3)}"
         return f"{tr.unit_id}-R{tr.working_cycle}"
 
     def _start_next_service_working(self, tr: Train, origin: str) -> bool:
@@ -688,10 +715,15 @@ class SimulationEngine:
                                       avoid_edge_id="__none__", avoid_blocked=True,
                                       avoid_freight_only=(tr.type not in ("freight", "emergency"))) or [origin]
         else:
-            # At the destination, use a safe path back to the home terminal.
-            route = find_alt_path(self.edges, origin, target,
-                                  avoid_edge_id="__none__", avoid_blocked=True,
-                                  avoid_freight_only=(tr.type not in ("freight", "emergency")))
+            # At the destination: run back the way the outward working came,
+            # as a real return working does, unless part of it is now blocked.
+            back = list(reversed(tr.base_route))
+            if len(back) > 1 and back[0] == origin and back[-1] == target and self._route_is_clear(back):
+                route = back
+            else:
+                route = find_alt_path(self.edges, origin, target,
+                                      avoid_edge_id="__none__", avoid_blocked=True,
+                                      avoid_freight_only=(tr.type not in ("freight", "emergency")))
         if not route or len(route) < 2:
             tr.status = "available"
             tr.returning_home = False
@@ -723,9 +755,8 @@ class SimulationEngine:
         if tr.type == "freight":
             tr.cargo = ""
             tr.quantity = 0.0
-        edge_lengths = {(e.from_id, e.to_id): e.length for e in self.edges}
-        edge_lengths.update({(e.to_id, e.from_id): e.length for e in self.edges})
-        travel = sum(edge_lengths.get((a, b), 0) / max(tr.speed, 0.01) for a, b in zip(route, route[1:]))
+        travel = sum(e.length / max(tr.speed, 0.01)
+                     for e in (self._find_edge(a, b) for a, b in zip(route, route[1:])) if e)
         dwells = max(0, len(route) - 2) * MIN_DWELL_TICKS.get(tr.type, DEFAULT_DWELL_TICKS)
         tr.scheduled_arrival = self.sim_time + travel + dwells
         # Preserve the original outward pattern for future turnarounds.
@@ -853,6 +884,7 @@ class SimulationEngine:
     # ---------------- congestion-aware dispatch helpers ----------------
     WAIT_REROUTE_THRESHOLD_MIN = 10.0
     WAIT_ALERT_THRESHOLD_MIN = 5.0
+    REROUTE_RETRY_TICKS = 4
 
     def _set_waiting(self, tr: Train, reason: str, delta: float):
         """Record real operational waiting and accumulate delay once per tick."""
@@ -871,6 +903,44 @@ class SimulationEngine:
             return 0.0
         return max(0.0, (self.tick_count - tr.waiting_since_tick) * self.delta_min_per_tick * self.speed_mult)
 
+    @staticmethod
+    def _live_edge_cost(e: Edge) -> float:
+        """Distance plus penalties for how full the section is and the delay
+        that predicts (the weights the congestion reroute has always used)."""
+        occupancy = len(e.occupied_by)
+        ratio = min(2.0, occupancy / e.capacity) if e.capacity > 0 else 1.0
+        predicted_delay = max(0.0, occupancy - max(0, e.capacity - 1)) * 2.0
+        return e.length + 10.0 * ratio * ratio + 4.0 * predicted_delay
+
+    def _live_best_route(self, origin: str, destination: str, avoid_freight_only: bool,
+                         avoid_nodes=()) -> Optional[tuple]:
+        """Lowest live-cost route, read straight off the engine's adjacency.
+
+        Rebuilding route objects for every section on each call cost ~0.3 s on
+        the national network, once per waiting train per tick."""
+        avoid = set(avoid_nodes) - {origin, destination}
+        best = {origin: 0.0}
+        via: Dict[str, str] = {}
+        heap = [(0.0, origin)]
+        while heap:
+            cost, node = heapq.heappop(heap)
+            if cost > best.get(node, math.inf):
+                continue
+            if node == destination:
+                path = [node]
+                while path[-1] != origin:
+                    path.append(via[path[-1]])
+                return path[::-1], cost
+            for nxt, e in self._adj_live.get(node, ()):
+                if e.blocked or nxt in avoid or (avoid_freight_only and e.freight_only):
+                    continue
+                nc = cost + self._live_edge_cost(e)
+                if nc < best.get(nxt, math.inf):
+                    best[nxt] = nc
+                    via[nxt] = node
+                    heapq.heappush(heap, (nc, nxt))
+        return None
+
     def _congestion_route(self, tr: Train) -> Optional[Dict]:
         """Find a genuinely lower-cost safe route using live edge occupancy."""
         frm, to = tr.current_leg()
@@ -879,51 +949,22 @@ class SimulationEngine:
         destination = tr.route[-1]
 
         avoid_freight_only = tr.type not in ("freight", "emergency")
-        states = []
-        for e in self.edges:
-            if avoid_freight_only and e.freight_only:
-                continue
-            states.append(EdgeState(
-                src=e.from_id, dst=e.to_id, distance=e.length,
-                occupancy=len(e.occupied_by), capacity=e.capacity,
-                delay_min=max(0.0, len(e.occupied_by) - max(0, e.capacity - 1)) * 2.0,
-                risk=1.0 if e.blocked else 0.0,
-                blocked=e.blocked,
-            ))
-            states.append(EdgeState(
-                src=e.to_id, dst=e.from_id, distance=e.length,
-                occupancy=len(e.occupied_by), capacity=e.capacity,
-                delay_min=max(0.0, len(e.occupied_by) - max(0, e.capacity - 1)) * 2.0,
-                risk=1.0 if e.blocked else 0.0,
-                blocked=e.blocked,
-            ))
-
-        result = find_best_route(states, frm, destination, RouteWeights(
-            distance=1.0, congestion=10.0, delay=4.0, risk=100.0
-        ), avoid_node_ids=set(tr.route[:tr.route_idx]))
-        if not result:
-            result = find_best_route(states, frm, destination, RouteWeights(
-                distance=1.0, congestion=10.0, delay=4.0, risk=100.0
-            ))
+        result = (self._live_best_route(frm, destination, avoid_freight_only, tr.route[:tr.route_idx])
+                  or self._live_best_route(frm, destination, avoid_freight_only))
         if not result:
             return None
+        new_route, score = result
 
-        new_route, score, diag = result
-        current_edges = []
+        current_score = 0.0
+        blocked_current = False
         for a, b in zip(tr.route[tr.route_idx:], tr.route[tr.route_idx + 1:]):
             e = self._find_edge(a, b)
-            if e:
-                current_edges.append(EdgeState(
-                    src=a, dst=b, distance=e.length,
-                    occupancy=len(e.occupied_by), capacity=e.capacity,
-                    delay_min=max(0.0, len(e.occupied_by) - max(0, e.capacity - 1)) * 2.0,
-                    blocked=e.blocked,
-                ))
-        current_score = sum(
-            (x.distance + 10.0 * x.congestion_ratio**2 + 4.0 * max(0, x.delay_min))
-            for x in current_edges if not x.blocked
-        )
-        blocked_current = any(x.blocked for x in current_edges)
+            if not e:
+                continue
+            if e.blocked:
+                blocked_current = True
+            else:
+                current_score += self._live_edge_cost(e)
 
         # Only divert when it materially improves the decision or the current
         # path is blocked. This prevents route oscillation.
@@ -932,7 +973,8 @@ class SimulationEngine:
         if not blocked_current and current_score > 0 and score >= current_score * 0.90:
             return None
 
-        return {"route": new_route, "score": score, "diagnostics": diag, "blocked_current": blocked_current}
+        distance = sum(e.length for e in (self._find_edge(a, b) for a, b in zip(new_route, new_route[1:])) if e)
+        return {"route": new_route, "score": score, "diagnostics": {"distance": distance}, "blocked_current": blocked_current}
 
     def _try_auto_reroute_waiting(self, tr: Train, reason: str) -> bool:
         if not self.optimization_on or tr.manual_route or tr.manual_hold:
@@ -940,6 +982,11 @@ class SimulationEngine:
         waited = self._waiting_minutes(tr)
         if waited < self.WAIT_REROUTE_THRESHOLD_MIN:
             return False
+        # Congestion clears over minutes, not ticks: searching again for the
+        # same train on every tick only burns time on the national network.
+        if self.tick_count < self._reroute_after.get(tr.id, 0):
+            return False
+        self._reroute_after[tr.id] = self.tick_count + self.REROUTE_RETRY_TICKS
 
         result = self._congestion_route(tr)
         tr.auto_routing_attempts += 1
