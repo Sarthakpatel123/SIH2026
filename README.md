@@ -145,11 +145,15 @@ python backend/tools/build_full_india.py
 
 Takes under a minute and rewrites `india_full.json`, the build report and the
 QA file. `backend/tools/station_fixes.json` patches the OpenStreetMap extract
-first: it adds stations OSM maps only as station areas (Vashi, Sanpada,
-Juinagar, Nerul, Wadala Road, Bandra Terminus, Varanasi Junction), corrects
-mislabelled ones (Barabani near Asansol was tagged as Barabanki Junction,
-Manmad had no code) and draws the unmapped stretches of the Harbour line
-between Kharghar and Panvel. Docker can do it at image build time:
+first. It adds 23 stations OSM maps only as station areas, among them
+Coimbatore, Katpadi, Madurai and Mysuru Junctions, Chennai Beach, Tenali,
+Madgaon, Firozpur Cantonment, Varanasi Junction, Bandra Terminus, Wadala Road,
+the Harbour and Trans-Harbour stations from Vashi to Airoli, Reasi, Gomti
+Nagar and Badshahnagar. It corrects mislabelled ones: Barabani near Asansol
+was tagged as Barabanki Junction, Ambiyapur as a second Phaphund, Manmad had
+no code, and three stations carried another station's code. It also draws the
+unmapped stretches of the Harbour line between Kharghar and Panvel. Docker can
+do it at image build time:
 `REBUILD_NETWORK=1 docker compose up --build`. The backend image refuses to
 build if the network is fragmented (more than 5 pieces, or a largest piece
 under 95% of stations).
