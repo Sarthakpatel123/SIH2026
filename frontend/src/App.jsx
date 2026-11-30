@@ -11,7 +11,15 @@ import Legend from "./components/Legend";
 import Inspector from "./components/Inspector";
 import ErrorBoundary from "./components/ErrorBoundary";
 
-const ZONE_HASH = /^#zone=([A-Za-z]+)$/;
+// Zone and region pages are linkable: #zone=NCR, #region=mumbai.
+const AREA_HASH = /^#(zone|region)=([A-Za-z]+)$/;
+const isArea = (sel) => sel?.type === "zone" || sel?.type === "region";
+
+function areaFromHash(hash) {
+  const m = AREA_HASH.exec(hash);
+  if (!m) return null;
+  return { type: m[1], id: m[1] === "zone" ? m[2].toUpperCase() : m[2].toLowerCase() };
+}
 
 export default function App() {
   const { meta, live, connected } = useLiveState();
@@ -32,8 +40,8 @@ export default function App() {
   selectionRef.current = selection;
   const trailRef = useRef(trail);
   trailRef.current = trail;
-  // A zone named in the address (#zone=NCR) opens once the network has loaded.
-  const pendingZone = useRef(ZONE_HASH.exec(window.location.hash)?.[1]?.toUpperCase() || null);
+  // A zone or region named in the address opens once the network has loaded.
+  const pendingArea = useRef(areaFromHash(window.location.hash));
 
   useEffect(() => {
     if (!connected) return;
@@ -69,8 +77,8 @@ export default function App() {
   const navigate = useCallback((target) => {
     const current = selectionRef.current;
     setTrail((t) => {
-      if (!target || target.type === "zone") return [];
-      return current?.type === "zone" ? [current] : t;
+      if (!target || isArea(target)) return [];
+      return isArea(current) ? [current] : t;
     });
     setSelection(target);
   }, []);
@@ -82,7 +90,7 @@ export default function App() {
       setSelection(t[t.length - 1]);
       return;
     }
-    if (selectionRef.current?.type === "zone") setTab("zones");
+    if (isArea(selectionRef.current)) setTab("zones");
     setSelection(null);
   }, []);
 
@@ -97,35 +105,36 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [goBack]);
 
-  // The zone being looked at: the zone page itself, or the zone a station or
+  // The zone or region being looked at: its page, or the one a station or
   // train was opened from. The map dims everything outside it.
-  const zoneContext = selection?.type === "zone" ? selection.id : trail.find((s) => s.type === "zone")?.id || null;
+  const areaSel = isArea(selection) ? selection : trail.find(isArea) || null;
+  const areaKey = areaSel ? `${areaSel.type}=${areaSel.id}` : "";
 
-  // Zone pages are linkable: keep #zone=CODE in the address while one is open.
+  // Keep #zone=CODE or #region=name in the address while one is open.
   useEffect(() => {
-    if (pendingZone.current) return;
-    const want = zoneContext ? `#zone=${zoneContext}` : "";
+    if (pendingArea.current) return;
+    const want = areaKey ? `#${areaKey}` : "";
     if (window.location.hash !== want) {
       window.history.replaceState(null, "", want || window.location.pathname + window.location.search);
     }
-  }, [zoneContext]);
+  }, [areaKey]);
 
   useEffect(() => {
     if (!topo) return;
-    const code = pendingZone.current;
-    pendingZone.current = null;
-    if (code && topo.zoneByCode.has(code)) pick({ type: "zone", id: code });
+    const target = pendingArea.current;
+    pendingArea.current = null;
+    if (target && topo.area(target)) pick(target);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [topo]);
 
   useEffect(() => {
     const onHash = () => {
-      const code = ZONE_HASH.exec(window.location.hash)?.[1]?.toUpperCase();
-      if (code && code !== zoneContext && topo?.zoneByCode.has(code)) pick({ type: "zone", id: code });
+      const target = areaFromHash(window.location.hash);
+      if (target && `${target.type}=${target.id}` !== areaKey && topo?.area(target)) pick(target);
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
-  }, [topo, zoneContext, pick]);
+  }, [topo, areaKey, pick]);
 
   let mapStatus = null;
   if (!meta) {
@@ -153,7 +162,7 @@ export default function App() {
         theme={theme}
         onChooseTheme={chooseTheme}
       />
-      <div className={`workspace ${selection?.type === "zone" ? "is-wide" : ""}`}>
+      <div className={`workspace ${isArea(selection) ? "is-wide" : ""}`}>
         <main className="map-pane">
           <ErrorBoundary message="The map could not start. It needs a browser with WebGL enabled.">
             <RailMap
@@ -164,7 +173,7 @@ export default function App() {
               theme={theme}
               showRepairs={showRepairs}
               focus={focus}
-              zone={zoneContext}
+              area={areaKey}
             />
           </ErrorBoundary>
           <SearchBox topo={topo} trains={live?.trains} onPick={pick} />

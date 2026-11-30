@@ -2,25 +2,24 @@ import { useMemo, useState } from "react";
 import { api } from "../api";
 import { TrainRow } from "./Fleet";
 import { edgeName, fmtClock, fmtDuration, fmtKm, fmtNum, stationName, zoneName } from "../lib/network";
-import { busiestSection, edgeTouchesZone, zoneTrains } from "../lib/zones";
+import { areaTrains, busiestSection, edgeTouchesArea } from "../lib/zones";
 
 const KIND = { hub: "Major station", junction: "Junction", city: "Station", yard: "Yard", depot: "Depot" };
 const FLOOD_MIN = 42;
 
-function StationList({ zone, topo, live, pick }) {
+function StationList({ label, stations, live, pick }) {
   const [query, setQuery] = useState("");
-  const all = topo.stationsByZone.get(zone.code) || [];
   const q = query.trim().toLowerCase();
-  const shown = q ? all.filter((s) => s.name.toLowerCase().includes(q) || (s.ref || "").toLowerCase() === q) : all;
+  const shown = q ? stations.filter((s) => s.name.toLowerCase().includes(q) || (s.ref || "").toLowerCase() === q) : stations;
   const occupancy = live?.platform_occupancy || {};
 
   return (
     <>
       <label className="list-filter">
         <span className="sr-only">Filter stations</span>
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Filter ${fmtNum(all.length)} stations by name or code`} />
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Filter ${fmtNum(stations.length)} stations by name or code`} />
       </label>
-      {shown.length === 0 ? <p className="muted">No station in {zone.code} matches “{query.trim()}”.</p> : (
+      {shown.length === 0 ? <p className="muted">No station in {label} matches “{query.trim()}”.</p> : (
         <ul className="station-list">
           {shown.map((s) => {
             const n = (occupancy[s.id] || []).length;
@@ -42,53 +41,85 @@ function StationList({ zone, topo, live, pick }) {
   );
 }
 
-export default function ZoneDetail({ zone, topo, live, pick, focusOn, act }) {
+function ZoneLinks({ codes, pick }) {
+  return (
+    <dd className="zone-links">
+      {codes.map((code) => (
+        <button key={code} type="button" className="link-btn" title={zoneName(code)}
+          onClick={() => pick({ type: "zone", id: code })}>{code}</button>
+      ))}
+    </dd>
+  );
+}
+
+/** The page for a railway zone ({ type: "zone" }) or a simulation region ({ type: "region" }). */
+export default function AreaDetail({ type, area, topo, live, pick, focusOn, act }) {
   const [view, setView] = useState("trains");
-  const { now, due } = useMemo(() => zoneTrains(live, topo, zone.code), [live, topo, zone.code]);
+  const ref = useMemo(() => ({ type, id: area.code }), [type, area.code]);
+  const isRegion = type === "region";
+  const label = isRegion ? area.name : area.code;
+  const { now, due } = useMemo(() => areaTrains(live, topo, ref), [live, topo, ref]);
   const incidents = (live?.disasters || []).filter((d) => {
     const e = d.active && topo.edgeById.get(d.edge_id);
-    return e && edgeTouchesZone(topo, e, zone.code);
+    return e && edgeTouchesArea(topo, e, ref);
   });
   const blocked = new Set(incidents.map((d) => d.edge_id));
   const busiest = useMemo(
-    () => busiestSection([...now, ...due.map((d) => d.t)], topo, zone.code, blocked),
+    () => busiestSection([...now, ...due.map((d) => d.t)], topo, ref, blocked),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [now, due, topo, zone.code, incidents.length],
+    [now, due, topo, ref, incidents.length],
   );
+  const stations = (isRegion ? topo.stationsByRegion : topo.stationsByZone).get(area.code) || [];
   const waiting = now.filter((t) => t.status === "waiting").length;
   const held = now.filter((t) => t.status === "held" || t.manual_hold).length;
   const delay = now.reduce((sum, t) => sum + (t.delay || 0), 0);
   const freight = now.filter((t) => t.type === "freight").length;
-  const stationCount = topo.stationsByZone.get(zone.code)?.length || 0;
   const busiestName = busiest ? edgeName(topo, busiest.edge) : "";
 
   return (
     <div className="detail zone-page">
       <header className="zone-head">
-        <p className="zone-board">{zone.code}</p>
-        <h2 className="zone-title">{zone.name}</h2>
+        <p className="zone-board">{isRegion ? area.name : area.code}</p>
+        <h2 className="zone-title">{isRegion ? `${area.title} region` : area.name}</h2>
+        {isRegion && <p className="zone-about">{area.about}</p>}
         <dl className="facts">
-          <dt>Headquarters</dt><dd>{zone.hq}</dd>
-          {zone.divisions?.length > 0 && (<><dt>Divisions</dt><dd>{zone.divisions.join(", ")}</dd></>)}
-          {zone.operator && zone.operator !== "Indian Railways" && (<><dt>Run by</dt><dd>{zone.operator}</dd></>)}
-          <dt>Network</dt><dd>{fmtNum(zone.stations)} stations, {fmtKm(zone.track_km)} of track</dd>
-          {zone.dfc_km > 0 && (<><dt>Freight corridor</dt><dd>{fmtKm(zone.dfc_km)}</dd></>)}
-          {zone.neighbours?.length > 0 && (
+          {isRegion ? (
             <>
-              <dt>Borders</dt>
-              <dd className="zone-links">
-                {zone.neighbours.map((n) => (
-                  <button key={n.code} type="button" className="link-btn" title={zoneName(n.code)}
-                    onClick={() => pick({ type: "zone", id: n.code })}>{n.code}</button>
-                ))}
+              <dt>Hub</dt>
+              <dd>
+                <button type="button" className="link-btn" onClick={() => pick({ type: "station", id: area.hub })}>{area.hq}</button>
               </dd>
+              <dt>Zones</dt>
+              <ZoneLinks codes={area.zones} pick={pick} />
             </>
+          ) : (
+            <><dt>Headquarters</dt><dd>{area.hq}</dd></>
+          )}
+          {area.divisions?.length > 0 && (<><dt>Divisions</dt><dd>{area.divisions.join(", ")}</dd></>)}
+          {area.operator && area.operator !== "Indian Railways" && (<><dt>Run by</dt><dd>{area.operator}</dd></>)}
+          <dt>Network</dt><dd>{fmtNum(area.stations)} stations, {fmtKm(area.track_km)} of track</dd>
+          {area.dfc_km > 0 && (<><dt>Freight corridor</dt><dd>{fmtKm(area.dfc_km)}</dd></>)}
+          {!isRegion && area.neighbours?.length > 0 && (
+            <><dt>Borders</dt><ZoneLinks codes={area.neighbours.map((n) => n.code)} pick={pick} /></>
           )}
         </dl>
+        {isRegion && area.lines?.length > 0 && (
+          <>
+            <h3>Lines</h3>
+            <ul className="line-list">
+              {area.lines.map((ln) => (
+                <li key={ln.name}>
+                  <span>{ln.name}</span>
+                  <span className="muted">{fmtKm(ln.km)}, {ln.stops} stations</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </header>
 
       <section className="block zone-now">
-        <h3>In the zone now</h3>
+        <h3>In the {isRegion ? "region" : "zone"} now</h3>
         <div className="figures">
           <div className="figure"><b>{now.length}</b><span>trains</span></div>
           <div className={`figure ${waiting ? "is-caution" : ""}`}><b>{waiting}</b><span>waiting</span></div>
@@ -96,12 +127,12 @@ export default function ZoneDetail({ zone, topo, live, pick, focusOn, act }) {
           <div className={`figure ${incidents.length ? "is-danger" : ""}`}><b>{incidents.length}</b><span>blocked</span></div>
         </div>
         <p className="kpi-line">
-          Delay in the zone <b>{fmtDuration(delay)}</b>
+          Delay here <b>{fmtDuration(delay)}</b>
           <span className="kpi-sep" aria-hidden="true" />
           Freight <b>{freight}</b> of {now.length}
         </p>
         {live && !live.running && <p className="hint">The simulation is paused. Press Run to start the timetable.</p>}
-        {!zone.timetable && (
+        {!area.timetable && (
           <p className="muted zone-note">
             Only the national long-distance trains run here so far.{" "}
             {topo.zoneByCode.has("NCR") && (
@@ -109,7 +140,7 @@ export default function ZoneDetail({ zone, topo, live, pick, focusOn, act }) {
                 North Central Railway
               </button>
             )}{" "}
-            has a full timetable.
+            and the Jammu, Mumbai and Lucknow regions have full timetables.
           </p>
         )}
 
@@ -134,7 +165,7 @@ export default function ZoneDetail({ zone, topo, live, pick, focusOn, act }) {
         )}
 
         <div className="actions">
-          <button type="button" className="btn btn-quiet" onClick={() => focusOn({ type: "zone", id: zone.code })}>Show zone on map</button>
+          <button type="button" className="btn btn-quiet" onClick={() => focusOn(ref)}>Show {isRegion ? "region" : "zone"} on map</button>
           {busiest && (
             <button
               type="button"
@@ -155,24 +186,24 @@ export default function ZoneDetail({ zone, topo, live, pick, focusOn, act }) {
         )}
       </section>
 
-      <div className="tabs subtabs" role="tablist" aria-label={`${zone.code} lists`}>
+      <div className="tabs subtabs" role="tablist" aria-label={`${label} lists`}>
         <button type="button" role="tab" className="tab" aria-selected={view === "trains"} onClick={() => setView("trains")}>
           Trains <span className="tab-count">{now.length + due.length}</span>
         </button>
         <button type="button" role="tab" className="tab" aria-selected={view === "stations"} onClick={() => setView("stations")}>
-          Stations <span className="tab-count">{fmtNum(stationCount)}</span>
+          Stations <span className="tab-count">{fmtNum(stations.length)}</span>
         </button>
       </div>
 
       {view === "trains" ? (
         <div role="tabpanel">
-          <h3>In the zone</h3>
-          {now.length === 0 ? <p className="muted">No train is inside {zone.code} right now.</p> : (
+          <h3>Inside {label}</h3>
+          {now.length === 0 ? <p className="muted">No train is inside {label} right now.</p> : (
             <ul className="fleet">{now.map((t) => <TrainRow key={t.id} t={t} topo={topo} pick={pick} />)}</ul>
           )}
           {due.length > 0 && (
             <>
-              <h3>Heading into the zone</h3>
+              <h3>Heading into {label}</h3>
               <ul className="fleet">
                 {due.map(({ t, stops, entry }) => (
                   <TrainRow key={t.id} t={t} topo={topo} pick={pick}
@@ -184,7 +215,7 @@ export default function ZoneDetail({ zone, topo, live, pick, focusOn, act }) {
         </div>
       ) : (
         <div role="tabpanel">
-          <StationList zone={zone} topo={topo} live={live} pick={pick} />
+          <StationList label={label} stations={stations} live={live} pick={pick} />
         </div>
       )}
     </div>

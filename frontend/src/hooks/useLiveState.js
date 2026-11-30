@@ -16,6 +16,8 @@ export function useLiveState() {
   const [live, setLive] = useState(null);
   const [connected, setConnected] = useState(false);
   const serverRef = useRef(null);
+  // A tick carries a train's route only when it changed; keep the last one.
+  const routesRef = useRef(new Map());
 
   useEffect(() => {
     let ws;
@@ -37,10 +39,18 @@ export function useLiveState() {
           return;
         }
         if (msg.type === "state_static") {
-          if (serverRef.current !== msg.server_id) setLive(null);
+          if (serverRef.current !== msg.server_id) {
+            setLive(null);
+            routesRef.current = new Map();
+          }
           serverRef.current = msg.server_id;
           setMeta(msg);
         } else if (msg.type === "state_delta" && msg.server_id === serverRef.current) {
+          const routes = routesRef.current;
+          for (const t of msg.trains || []) {
+            if (t.route) routes.set(t.id, t.route);
+            else t.route = routes.get(t.id) || [];
+          }
           setLive(msg);
         }
       };

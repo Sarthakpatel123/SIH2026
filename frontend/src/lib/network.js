@@ -90,6 +90,23 @@ export function indexTopology(raw) {
     return za && za === stationById.get(e.to_id)?.zone ? za : "";
   });
 
+  // Simulation regions (Jammu, Mumbai, Lucknow): same shape as zones.
+  const regions = raw.regions || [];
+  const regionByCode = new Map(regions.map((r) => [r.code, r]));
+  const stationsByRegion = new Map();
+  for (const s of stations) {
+    if (!s.region) continue;
+    if (!stationsByRegion.has(s.region)) stationsByRegion.set(s.region, []);
+    stationsByRegion.get(s.region).push(s);
+  }
+  for (const list of stationsByRegion.values()) {
+    list.sort((a, b) => rank.get(b.id) - rank.get(a.id) || a.name.localeCompare(b.name));
+  }
+  const edgeRegion = edges.map((e) => {
+    const ra = stationById.get(e.from_id)?.region;
+    return ra && ra === stationById.get(e.to_id)?.region ? ra : "";
+  });
+
   const cumCache = new Map();
   return {
     serverId: raw.server_id,
@@ -107,6 +124,16 @@ export function indexTopology(raw) {
     zoneByCode,
     stationsByZone,
     edgeZone,
+    regions,
+    regionByCode,
+    stationsByRegion,
+    edgeRegion,
+    /** Zone or region facts by selection, e.g. { type: "region", id: "mumbai" }. */
+    area(sel) {
+      if (sel?.type === "zone") return zoneByCode.get(sel.id) || null;
+      if (sel?.type === "region") return regionByCode.get(sel.id) || null;
+      return null;
+    },
     bounds: Number.isFinite(west) ? [[west, south], [east, north]] : null,
     edgeBetween: (a, b) => byPair.get(pairKey(a, b)),
     cumulative(i) {

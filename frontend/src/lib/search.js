@@ -41,6 +41,14 @@ export function searchZones(topo, query, limit = 3) {
   return hits.slice(0, limit).map((h) => h.z);
 }
 
+export function searchRegions(topo, query, limit = 2) {
+  const q = norm(query);
+  if (!topo?.regions?.length || q.length < 2) return [];
+  return topo.regions
+    .filter((r) => [r.name, r.title, r.hq].some((text) => norm(text).startsWith(q) || norm(text).includes(` ${q}`)))
+    .slice(0, limit);
+}
+
 export function searchTrains(trains, query, limit = 4) {
   const q = norm(query);
   if (!q) return [];

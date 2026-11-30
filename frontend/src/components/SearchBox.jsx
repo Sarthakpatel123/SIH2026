@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
-import { searchStations, searchTrains, searchZones } from "../lib/search";
+import { searchRegions, searchStations, searchTrains, searchZones } from "../lib/search";
 import { zoneName, trainTypeLabel } from "../lib/network";
 
 export default function SearchBox({ topo, trains, onPick }) {
@@ -10,10 +10,11 @@ export default function SearchBox({ topo, trains, onPick }) {
   const inputRef = useRef(null);
 
   const results = useMemo(() => {
+    const rs = searchRegions(topo, query).map((r) => ({ kind: "region", id: r.code, r }));
     const zs = searchZones(topo, query).map((z) => ({ kind: "zone", id: z.code, z }));
     const ts = searchTrains(trains, query).map((t) => ({ kind: "train", id: t.id, t }));
-    const ss = searchStations(topo, query, 8 - zs.length - ts.length).map((s) => ({ kind: "station", id: s.id, s }));
-    return [...zs, ...ts, ...ss];
+    const ss = searchStations(topo, query, 8 - rs.length - zs.length - ts.length).map((s) => ({ kind: "station", id: s.id, s }));
+    return [...rs, ...zs, ...ts, ...ss];
   }, [topo, trains, query]);
 
   const pick = (r) => {
@@ -69,7 +70,12 @@ export default function SearchBox({ topo, trains, onPick }) {
               onMouseDown={(e) => { e.preventDefault(); pick(r); }}
               onMouseEnter={() => setActive(i)}
             >
-              {r.kind === "zone" ? (
+              {r.kind === "region" ? (
+                <>
+                  <span className="result-main">{r.r.title} region</span>
+                  <span className="result-meta">Simulation region, {r.r.zones.join(" and ")}</span>
+                </>
+              ) : r.kind === "zone" ? (
                 <>
                   <span className="result-main"><span className="result-zone">{r.z.code}</span>{r.z.name}</span>
                   <span className="result-meta">Railway zone, {r.z.hq}</span>

@@ -1,40 +1,46 @@
-// Railway zones over the live feed: which trains are in a zone, which are
-// heading into it, and which of its sections carry the most traffic.
+// Railway zones and simulation regions over the live feed: which trains are
+// in an area, which are heading into it, and which of its sections carry the
+// most traffic. An area is { type: "zone" | "region", id }.
+
+export function stationArea(topo, id, type) {
+  const s = topo.stationById.get(id);
+  return (type === "region" ? s?.region : s?.zone) || "";
+}
 
 export function stationZone(topo, id) {
-  return topo.stationById.get(id)?.zone || "";
+  return stationArea(topo, id, "zone");
 }
 
 function active(t) {
   return t.status !== "completed" && t.status !== "available";
 }
 
-/** A train is in a zone while it stands at one of its stations, or runs towards one. */
-export function isInZone(t, topo, code) {
+/** A train is in an area while it stands at one of its stations, or runs towards one. */
+export function isInArea(t, topo, area) {
   const route = t.route || [];
   const i = t.route_idx || 0;
-  if (stationZone(topo, route[i]) === code) return true;
-  return t.status === "running" && stationZone(topo, route[i + 1]) === code;
+  if (stationArea(topo, route[i], area.type) === area.id) return true;
+  return t.status === "running" && stationArea(topo, route[i + 1], area.type) === area.id;
 }
 
 const ORDER = { emergency: 0, passenger: 1, freight: 2 };
 const byService = (a, b) => (ORDER[a.type] ?? 3) - (ORDER[b.type] ?? 3)
   || String(a.service_id).localeCompare(String(b.service_id));
 
-/** Trains in the zone now, and trains whose route still enters it (nearest first). */
-export function zoneTrains(live, topo, code) {
+/** Trains in the area now, and trains whose route still enters it (nearest first). */
+export function areaTrains(live, topo, area) {
   const now = [];
   const due = [];
   for (const t of live?.trains || []) {
     if (!active(t)) continue;
-    if (isInZone(t, topo, code)) {
+    if (isInArea(t, topo, area)) {
       now.push(t);
       continue;
     }
     const route = t.route || [];
     const i = t.route_idx || 0;
     for (let k = i + 1; k < route.length; k++) {
-      if (stationZone(topo, route[k]) === code) {
+      if (stationArea(topo, route[k], area.type) === area.id) {
         due.push({ t, stops: k - i, entry: route[k] });
         break;
       }
@@ -45,29 +51,30 @@ export function zoneTrains(live, topo, code) {
   return { now, due };
 }
 
-/** Live trains per zone, by the station each one is at or leaving. */
-export function trainsPerZone(live, topo) {
+/** Live trains per zone or per region, by the station each one is at or leaving. */
+export function trainsPerArea(live, topo, type) {
   const counts = new Map();
   for (const t of live?.trains || []) {
     if (!active(t)) continue;
-    const z = stationZone(topo, t.route?.[t.route_idx || 0]);
-    if (z) counts.set(z, (counts.get(z) || 0) + 1);
+    const a = stationArea(topo, t.route?.[t.route_idx || 0], type);
+    if (a) counts.set(a, (counts.get(a) || 0) + 1);
   }
   return counts;
 }
 
-export function edgeTouchesZone(topo, edge, code) {
-  return stationZone(topo, edge.from_id) === code || stationZone(topo, edge.to_id) === code;
+export function edgeTouchesArea(topo, edge, area) {
+  return stationArea(topo, edge.from_id, area.type) === area.id || stationArea(topo, edge.to_id, area.type) === area.id;
 }
 
-/** The main-line section inside the zone that most trains still have to run over. */
-export function busiestSection(trains, topo, code, skip) {
+/** The main-line section inside the area that most trains still have to run over. */
+export function busiestSection(trains, topo, area, skip) {
+  const inside = area.type === "region" ? topo.edgeRegion : topo.edgeZone;
   const uses = new Map();
   for (const t of trains) {
     const route = t.route || [];
     for (let k = t.route_idx || 0; k < route.length - 1; k++) {
       const e = topo.edgeBetween(route[k], route[k + 1]);
-      if (!e || e.freight_only || skip.has(e.id) || topo.edgeZone[topo.edgeIndex.get(e.id)] !== code) continue;
+      if (!e || e.freight_only || skip.has(e.id) || inside[topo.edgeIndex.get(e.id)] !== area.id) continue;
       uses.set(e.id, (uses.get(e.id) || 0) + 1);
     }
   }
