@@ -6,7 +6,7 @@ import Plan from "../panels/Plan";
 import StationDetail from "../panels/StationDetail";
 import TrainDetail from "../panels/TrainDetail";
 import TrackDetail from "../panels/TrackDetail";
-import ZoneDetail from "../panels/ZoneDetail";
+import AreaDetail from "../panels/AreaDetail";
 
 const TABS = [
   { id: "overview", label: "Overview" },
@@ -42,18 +42,20 @@ export default function Inspector(props) {
     } else if (selection.type === "edge") {
       const edge = topo.edgeById.get(selection.id);
       if (edge) detail = <TrackDetail key={edge.id} edge={edge} topo={topo} live={live} act={act} pick={pick} />;
-    } else if (selection.type === "zone") {
-      const zone = topo.zoneByCode?.get(selection.id);
-      detail = zone
-        ? <ZoneDetail key={zone.code} zone={zone} topo={topo} live={live} pick={pick} focusOn={focusOn} act={act} />
-        : <p className="muted">There is no zone called {selection.id} on this network.</p>;
+    } else if (selection.type === "zone" || selection.type === "region") {
+      const area = topo.area(selection);
+      detail = area
+        ? <AreaDetail key={`${selection.type}-${area.code}`} type={selection.type} area={area} topo={topo} live={live}
+            pick={pick} focusOn={focusOn} act={act} />
+        : <p className="muted">There is no {selection.type} called {selection.id} on this network.</p>;
     }
   }
 
   const prev = trail?.[trail.length - 1];
   const backLabel = prev?.type === "zone" ? prev.id
-    : selection?.type === "zone" ? "Zones"
-      : tabs.find((t) => t.id === current)?.label || "Overview";
+    : prev?.type === "region" ? topo?.area(prev)?.name || "Region"
+      : selection?.type === "zone" || selection?.type === "region" ? "Zones"
+        : tabs.find((t) => t.id === current)?.label || "Overview";
 
   return (
     <aside className="inspector" aria-label="Details and controls">

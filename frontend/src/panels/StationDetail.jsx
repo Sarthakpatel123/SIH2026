@@ -32,6 +32,16 @@ export default function StationDetail({ station, topo, live, pick, planFrom, pla
             </dd>
           </>
         )}
+        {station.region && topo.regionByCode?.has(station.region) && (
+          <>
+            <dt>Region</dt>
+            <dd>
+              <button type="button" className="link-btn" onClick={() => pick({ type: "region", id: station.region })}>
+                {topo.regionByCode.get(station.region).title}
+              </button>
+            </dd>
+          </>
+        )}
         <dt>Platforms modelled</dt><dd>{station.platforms}</dd>
         <dt>Lines out</dt><dd>{neighbours.length}</dd>
       </dl>

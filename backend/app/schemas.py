@@ -22,7 +22,7 @@ class OptimizerRequest(BaseModel):
 class DisasterRequest(BaseModel):
     edge_id: Optional[str] = None
     edge_ids: Optional[List[str]] = None  # set this (2+ ids) to trigger several incidents at once
-    duration_min: float = 42
+    duration_min: float = Field(42, gt=0, le=1440)
     incident_type: Optional[str] = None
 
 
@@ -30,20 +30,22 @@ class TrackControlRequest(BaseModel):
     edge_id: Optional[str] = None
     edge_ids: Optional[List[str]] = None  # set this (2+ ids) to act on several tracks at once
     action: str
-    duration_min: float = 42
+    duration_min: float = Field(42, gt=0, le=1440)
 
 
 class FreightOrderRequest(BaseModel):
-    origin: str
-    destination: str
-    cargo: str
-    quantity: float
+    origin: str = Field(min_length=1)
+    destination: str = Field(min_length=1)
+    cargo: str = Field(min_length=1, max_length=40)
+    # Tonnes on the simulator's scale (a section carries ~210 t per track);
+    # bigger orders are split into several trains, so this caps the split.
+    quantity: float = Field(gt=0, le=2000)
 
 
 class WhatIfRequest(BaseModel):
     edge_id: Optional[str] = None
-    duration_min: float = 42
-    horizon_min: float = 120
+    duration_min: float = Field(42, gt=0, le=1440)
+    horizon_min: float = Field(120, gt=0, le=1440)
 
 
 class HoldRequest(BaseModel):

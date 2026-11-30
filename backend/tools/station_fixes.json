@@ -1,0 +1,84 @@
+{
+  "about": "Fixes to the OpenStreetMap station extract, applied by build_full_india.py before stations are attached to the track. 'corrections' change a point record that carries the wrong name or code. 'additions' are stations the point extract lacks because OpenStreetMap maps them only as a station area; each is attached to the nearest track like any other station. Coordinates are from each station's Wikipedia article. Addition ids are fixed numbers far above real OSM node ids, so station ids stay stable between builds.",
+  "corrections": [
+    {
+      "osm_id": 797804991,
+      "name": "Barabani",
+      "ref": "BBI",
+      "zone": "ER",
+      "why": "Barabani near Asansol (Wikidata Q60220849) is tagged in OSM as 'Barabanki Junction' with code BBK, the code of the real Barabanki Junction near Lucknow."
+    },
+    {
+      "osm_id": 6171493086,
+      "name": "Manmad Junction",
+      "ref": "MMR",
+      "why": "The OSM point has no station code."
+    },
+    {
+      "osm_id": 8999686405,
+      "name": "Ambiyapur",
+      "ref": "AAP",
+      "why": "Tagged in OSM as a second 'Phaphund' (code PHD) 30 km east of the real one; it sits where Ambiyapur is, between Jhinjhak and Rura."
+    },
+    {
+      "osm_id": 7112559008,
+      "ref": "",
+      "why": "Chalvada carries ADD, the code of Adas Road."
+    },
+    {
+      "osm_id": 10250383879,
+      "ref": "",
+      "why": "Sahari carries BARH, the code of Barh."
+    },
+    {
+      "osm_id": 10243221999,
+      "ref": "",
+      "why": "Purandarpur carries PVR, the code of Pandharpur."
+    }
+  ],
+  "additions": [
+    {"osm_id": 99000000001, "name": "Vashi", "ref": "VSH", "zone": "CR", "lat": 19.0632, "lon": 72.9988},
+    {"osm_id": 99000000002, "name": "Sanpada", "ref": "SNCR", "zone": "CR", "lat": 19.0660, "lon": 73.0096},
+    {"osm_id": 99000000003, "name": "Juinagar", "ref": "JNJ", "zone": "CR", "lat": 19.0560, "lon": 73.0178},
+    {"osm_id": 99000000004, "name": "Nerul", "ref": "NEU", "zone": "CR", "lat": 19.0336, "lon": 73.0181},
+    {"osm_id": 99000000005, "name": "Wadala Road", "ref": "VDLR", "zone": "CR", "lat": 19.0160, "lon": 72.8588},
+    {"osm_id": 99000000006, "name": "Bandra Terminus", "ref": "BDTS", "zone": "WR", "lat": 19.0626444, "lon": 72.8410889},
+    {"osm_id": 99000000007, "name": "Varanasi Junction", "ref": "BSB", "zone": "NR", "lat": 25.32694, "lon": 82.98639},
+    {"osm_id": 99000000008, "name": "Coimbatore Junction", "ref": "CBE", "zone": "SR", "lat": 10.996365, "lon": 76.967222},
+    {"osm_id": 99000000009, "name": "Katpadi Junction", "ref": "KPD", "zone": "SR", "lat": 12.97222, "lon": 79.13833},
+    {"osm_id": 99000000010, "name": "Madurai Junction", "ref": "MDU", "zone": "SR", "lat": 9.92000, "lon": 78.11028},
+    {"osm_id": 99000000011, "name": "Mysuru Junction", "ref": "MYS", "zone": "SWR", "lat": 12.3163, "lon": 76.6454},
+    {"osm_id": 99000000012, "name": "Chennai Beach", "ref": "MSB", "zone": "SR", "lat": 13.09222, "lon": 80.29190},
+    {"osm_id": 99000000013, "name": "Tenali Junction", "ref": "TEL", "zone": "SCR", "lat": 16.24252, "lon": 80.63993},
+    {"osm_id": 99000000014, "name": "Madgaon Junction", "ref": "MAO", "zone": "KR", "lat": 15.2677, "lon": 73.9711},
+    {"osm_id": 99000000015, "name": "Firozpur Cantonment", "ref": "FZR", "zone": "NR", "lat": 30.9428, "lon": 74.6115, "note": "Wikipedia gives this station only to the nearest arc-minute; placed at its yard in the track data instead."},
+    {"osm_id": 99000000016, "name": "Airoli", "ref": "AIRL", "zone": "CR", "lat": 19.1586, "lon": 72.9994},
+    {"osm_id": 99000000017, "name": "Rabale", "ref": "RABE", "zone": "CR", "lat": 19.1367, "lon": 73.0028},
+    {"osm_id": 99000000018, "name": "Ghansoli", "ref": "GNSL", "zone": "CR", "lat": 19.1164, "lon": 73.0070},
+    {"osm_id": 99000000019, "name": "Kopar Khairane", "ref": "KPHN", "zone": "CR", "lat": 19.1033, "lon": 73.0113},
+    {"osm_id": 99000000020, "name": "Turbhe", "ref": "TUH", "zone": "CR", "lat": 19.076121, "lon": 73.017755},
+    {"osm_id": 99000000021, "name": "Reasi", "ref": "REAI", "zone": "NR", "lat": 33.0867, "lon": 74.8792},
+    {"osm_id": 99000000022, "name": "Gomti Nagar", "ref": "GTNR", "zone": "NER", "lat": 26.8603, "lon": 81.0034},
+    {"osm_id": 99000000023, "name": "Badshahnagar", "ref": "BNZ", "zone": "NER", "lat": 26.8693, "lon": 80.9610}
+  ],
+  "track_links": [
+    {
+      "name": "Harbour Line",
+      "from": [73.0832, 19.0139],
+      "to": [73.0894, 19.0087],
+      "why": "OSM's Harbour Line stops short of Khandeshwar: ~0.9 km of the Kharghar - Panvel line is unmapped, so Belapur had no track to Panvel."
+    },
+    {
+      "name": "Harbour Line",
+      "from": [73.1068, 19.0029],
+      "to": [73.1177, 18.9941],
+      "why": "The same line's last ~1.4 km into Panvel is unmapped."
+    },
+    {
+      "name": "Harbour Line",
+      "from": [73.121587, 18.99022],
+      "to": [73.122732, 18.99005],
+      "why": "Panvel's Harbour Line platforms lie ~150 m from the station point, beyond the distance the build attaches tracks to a station; this joins them to the line beside the station, as the crossovers there do."
+    }
+  ]
+}

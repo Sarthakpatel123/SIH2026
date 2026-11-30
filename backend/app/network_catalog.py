@@ -19,16 +19,10 @@ it opens up for emergency relief traffic while a disaster is active.
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 from .models import Station, Edge
-from .network_mumbai import MUMBAI_STATIONS, make_mumbai_edges, MUMBAI_TRAIN_SEED
-from .network_chennai import CHENNAI_STATIONS, make_chennai_edges, CHENNAI_TRAIN_SEED
-from .network_delhi import DELHI_STATIONS, make_delhi_edges, DELHI_TRAIN_SEED
-from .network_northern import NORTHERN_STATIONS, make_northern_edges, NORTHERN_TRAIN_SEED
-from .network_delhi_lucknow import DELHI_LUCKNOW_STATIONS, make_delhi_lucknow_edges, DELHI_LUCKNOW_TRAIN_SEED
-from .network_delhi_mumbai import DELHI_MUMBAI_STATIONS, make_delhi_mumbai_edges, DELHI_MUMBAI_TRAIN_SEED
-from .network_mumbai_pune_solapur import MUMBAI_PUNE_SOLAPUR_STATIONS, make_mumbai_pune_solapur_edges, MUMBAI_PUNE_SOLAPUR_TRAIN_SEED
-from .network_konkan_maharashtra import KONKAN_MAHARASHTRA_STATIONS, make_konkan_maharashtra_edges, KONKAN_MAHARASHTRA_TRAIN_SEED
-from .network_maharashtra_master import MAHARASHTRA_MASTER_STATIONS, make_maharashtra_master_edges, MAHARASHTRA_MASTER_TRAIN_SEED
-from .network_maharashtra_full import MAHARASHTRA_FULL_STATIONS, MAHARASHTRA_FULL_EDGES, MAHARASHTRA_FULL_TRAIN_SEED
+# The older city networks (network_mumbai.py, network_delhi.py and so on)
+# were superseded by the national graph and are not registered here.
+# Importing them only cost start-up time and logged a misleading
+# "maharashtra_full.json is missing" warning on every start.
 from .network_india_full import (INDIA_FULL_STATIONS, INDIA_FULL_EDGES, INDIA_FULL_TRAIN_SEED,
                                  INDIA_FULL_DEPOT, INDIA_FULL_DEFAULT_DISASTER_EDGE)
 

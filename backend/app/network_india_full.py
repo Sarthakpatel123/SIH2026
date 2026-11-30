@@ -21,6 +21,8 @@ from dataclasses import fields
 from pathlib import Path
 
 from .models import Station, Edge
+from .region_timetables import CARGO as REGION_CARGO, TIMETABLES as REGION_TIMETABLES
+from .regions import MIN_TRACKS, assign_regions, region_summaries
 from .zones import assign_zones, zone_summaries
 
 logger = logging.getLogger(__name__)
@@ -125,34 +127,36 @@ def route_via(codes, freight: bool = False):
     return path
 
 
-# Main lines that are double track or more on the ground but come out of
-# OpenStreetMap partly as single track, because many of their ways carry no
-# `tracks` tag. Every section along them is given at least two tracks.
-_DOUBLE_LINE_MAIN_LINES = [
-    ["NDLS", "GZB", "KRJ", "ALJN", "TDL", "ETW", "CNB", "FTP", "PRYJ", "MZP", "CAR", "DDU"],  # Delhi - Howrah
-    ["NDLS", "NZM", "PWL", "MTJ", "AGC", "GWL", "VGLJ", "BINA"],                          # Delhi - Mumbai / Chennai
-    ["VGLJ", "ORAI", "CNB"],                                                             # Jhansi - Kanpur
-    ["CNB", "LKO"],                                                                      # Kanpur - Lucknow
-]
+# Main lines with more tracks on the ground than OpenStreetMap records on
+# parts of them (many of their ways carry no `tracks` tag): (station codes,
+# tracks). Every section along them gets at least that many tracks.
+_MAIN_LINE_TRACKS = [
+    (["NDLS", "GZB", "KRJ", "ALJN", "TDL", "ETW", "CNB", "FTP", "PRYJ", "MZP", "CAR", "DDU"], 2),  # Delhi - Howrah
+    (["NDLS", "NZM", "PWL", "MTJ", "AGC", "GWL", "VGLJ", "BINA"], 2),                          # Delhi - Mumbai / Chennai
+    (["VGLJ", "ORAI", "CNB"], 2),                                                             # Jhansi - Kanpur
+    (["CNB", "LKO"], 2),                                                                      # Kanpur - Lucknow
+] + MIN_TRACKS
 
 
-def _double_main_lines():
+def _raise_track_counts():
     upgraded = 0
-    for codes in _DOUBLE_LINE_MAIN_LINES:
+    for codes, tracks in _MAIN_LINE_TRACKS:
         path = route_via(codes)
         if not path:
             logger.info("Main line %s not found on the graph; capacity left as built.", "-".join(codes))
             continue
         for a, b in zip(path, path[1:]):
             e = _edge_by_pair.get(frozenset((a, b)))
-            if e and not e.freight_only and e.capacity < 2:
-                e.capacity = 2
+            if e and not e.freight_only and e.capacity < tracks:
+                e.capacity = tracks
                 upgraded += 1
     return upgraded
 
 
+REGION_LINES = {}
 if INDIA_FULL_EDGES:
-    logger.info("Main lines: %d single-track sections set to double track.", _double_main_lines())
+    logger.info("Main lines: %d sections given their real number of tracks.", _raise_track_counts())
+    REGION_LINES = assign_regions(INDIA_FULL_STATIONS, route_via, _by_ref)
 
 
 # (service, type, station codes to run through, km per simulated minute, departure tick)
@@ -163,13 +167,13 @@ _SERVICES = [
     ("12301 RAJDHANI", "passenger", ["HWH", "NDLS"], 1.5, 2),
     ("12621 TAMIL NADU", "passenger", ["MAS", "NDLS"], 1.4, 4),
     ("12841 COROMANDEL", "passenger", ["HWH", "MAS"], 1.4, 6),
-    ("12859 GITANJALI", "passenger", ["CSMT", "HWH"], 1.4, 8),
+    ("12859 GITANJALI", "passenger", ["CSMT", "DR", "HWH"], 1.4, 8),
     ("12627 KARNATAKA", "passenger", ["SBC", "NDLS"], 1.3, 10),
     ("12625 KERALA", "passenger", ["TVC", "NDLS"], 1.3, 12),
     ("12423 RAJDHANI", "passenger", ["DBRG", "NDLS"], 1.3, 14),
-    ("12425 RAJDHANI", "passenger", ["JAT", "NDLS"], 1.4, 16),
+    ("12426 JAMMU RAJDHANI", "passenger", ["JAT", "NDLS"], 1.4, 16),
     ("12007 SHATABDI", "passenger", ["MAS", "SBC"], 1.4, 18),
-    ("12123 DECCAN QUEEN", "passenger", ["CSMT", "PUNE"], 1.2, 20),
+    ("12123 DECCAN QUEEN", "passenger", ["CSMT", "DR", "KYN", "PUNE"], 1.2, 20),
     ("12009 SHATABDI", "passenger", ["MMCT", "ADI"], 1.4, 22),
     ("12003 SHATABDI", "passenger", ["NDLS", "ALJN", "CNB", "LKO"], 1.5, 24),
     ("12723 TELANGANA", "passenger", ["SC", "NDLS"], 1.3, 26),
@@ -248,12 +252,13 @@ _CARGO = {
     "FR-NCR-GRAIN-1": ("Grain", 140.0), "FR-NCR-CEMENT-1": ("Cement", 155.0),
     "FR-NCR-POL-1": ("Petroleum", 130.0), "FR-NCR-CONT-1": ("Containers", 120.0),
     "FR-NCR-STONE-1": ("Stone", 160.0),
+    **REGION_CARGO,
 }
 
 
 def _build_seed():
     seed, missing = [], []
-    for prefix, services in (("IN", _SERVICES), ("NCR", _NCR_SERVICES)):
+    for prefix, services in (("IN", _SERVICES), ("NCR", _NCR_SERVICES), *REGION_TIMETABLES.items()):
         for i, (service, kind, codes, speed, dep) in enumerate(services, 1):
             route = route_via(codes, freight=(kind == "freight"))
             if not route or len(route) < 2:
@@ -271,6 +276,7 @@ def _build_seed():
 
 INDIA_FULL_TRAIN_SEED = _build_seed() if INDIA_FULL_EDGES else []
 INDIA_FULL_ZONES = zone_summaries(INDIA_FULL_STATIONS, INDIA_FULL_EDGES, TIMETABLE_ZONES) if INDIA_FULL_STATIONS else []
+INDIA_FULL_REGIONS = region_summaries(INDIA_FULL_STATIONS, INDIA_FULL_EDGES, REGION_LINES) if INDIA_FULL_STATIONS else []
 
 
 def _pick(codes, fallback):

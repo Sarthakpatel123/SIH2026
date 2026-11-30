@@ -54,8 +54,17 @@ Open <http://localhost:5173>. Vite proxies `/api` and `/ws` to port 8000.
 
 - **Run / Pause**, speed (1×, 2×, 5× simulated minutes per tick), **Auto-routing**
   and **Reset** are in the top bar, next to the network clock.
-- **Search** by station name, station code (`NGP`), train number (`12951`) or
-  zone (`NCR`, `North Central`, `Prayagraj`).
+- **Search** by station name, station code (`NGP`), train number (`12951`),
+  zone (`NCR`, `North Central`, `Prayagraj`) or region (`Mumbai`, `Kashmir`).
+- **Simulation regions** sit at the top of the Zones tab: the networks around
+  **Jammu** (Pathankot - Jammu - Katra - the Chenab bridge - the Kashmir valley
+  to Baramulla), **Mumbai** (the Western, Central, Harbour and Trans-Harbour
+  suburban lines, the Thal and Bhor ghats, the port line to Nhava Sheva) and
+  **Lucknow** (the lines to Kanpur, Ayodhya, Gonda, Rae Bareli, Sultanpur,
+  Sitapur and Hardoi). Each has its own timetable: 25 workings in Jammu, 54 in
+  Mumbai (mostly suburban locals) and 30 in Lucknow, real trains on their real
+  routes plus representative locals and freight. A region's page works like a
+  zone's and also lists its lines. Link one with `#region=mumbai`.
 - **Zones** lists every railway zone with the trains in it now. A zone's page
   shows its headquarters, divisions and network, live figures for the zone,
   every train in it or heading into it, and all its stations; it can also
@@ -85,6 +94,8 @@ backend/                 FastAPI + OR-Tools (Python)
     simulation.py        SimulationEngine: movement, platforms, incidents, rerouting
     optimizer.py         CP-SAT departure ordering and what-if forecasting
     zones.py             railway zones: names, clean station assignment, summaries
+    regions.py           Jammu, Mumbai and Lucknow regions: lines, platforms, track counts
+    region_timetables.py the three regions' timetables
     network.py           shortest safe paths (Dijkstra on section length)
     network_catalog.py   registered networks (India + two demo networks)
     network_india_full.py  loads india_full.json, seeds national services and the NCR timetable
@@ -95,6 +106,7 @@ backend/                 FastAPI + OR-Tools (Python)
       india_*.geojson.gz         OpenStreetMap source extract
   tools/
     build_full_india.py  builds india_full.json from the OSM extract
+    station_fixes.json   stations and short stretches of line the OSM extract lacks or mislabels
     validate_network.py  topology checks (run at Docker build)
   postgis/               optional PostGIS loader (see docs/POSTGIS_TILE_PIPELINE.md)
 
@@ -115,7 +127,7 @@ with an ETag) and then receives ~0.55 s live ticks over `/ws/state`
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/topology?server_id=` | Stations, full track geometry and zone summaries |
+| GET | `/api/topology?server_id=` | Stations, full track geometry, zone and region summaries |
 | GET | `/api/servers` | Available networks |
 | POST | `/api/server/select` | Switch the active network |
 | POST | `/api/run`, `/api/speed`, `/api/optimizer`, `/api/reset` | Simulation controls |
@@ -132,7 +144,16 @@ python backend/tools/build_full_india.py
 ```
 
 Takes under a minute and rewrites `india_full.json`, the build report and the
-QA file. Docker can do it at image build time:
+QA file. `backend/tools/station_fixes.json` patches the OpenStreetMap extract
+first. It adds 23 stations OSM maps only as station areas, among them
+Coimbatore, Katpadi, Madurai and Mysuru Junctions, Chennai Beach, Tenali,
+Madgaon, Firozpur Cantonment, Varanasi Junction, Bandra Terminus, Wadala Road,
+the Harbour and Trans-Harbour stations from Vashi to Airoli, Reasi, Gomti
+Nagar and Badshahnagar. It corrects mislabelled ones: Barabani near Asansol
+was tagged as Barabanki Junction, Ambiyapur as a second Phaphund, Manmad had
+no code, and three stations carried another station's code. It also draws the
+unmapped stretches of the Harbour line between Kharghar and Panvel. Docker can
+do it at image build time:
 `REBUILD_NETWORK=1 docker compose up --build`. The backend image refuses to
 build if the network is fragmented (more than 5 pieces, or a largest piece
 under 95% of stations).

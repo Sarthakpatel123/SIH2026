@@ -46,7 +46,7 @@ export default function Plan({ topo, meta, act, pick, draft, setDraft }) {
             </div>
             <div className="field">
               <label htmlFor="fo-qty">Tonnes</label>
-              <input id="fo-qty" type="number" min="10" step="10" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
+              <input id="fo-qty" type="number" min="10" max="2000" step="10" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
             </div>
           </div>
           <p className="muted">Sections are rated for about 210 t per track; a bigger order is split across several trains.</p>

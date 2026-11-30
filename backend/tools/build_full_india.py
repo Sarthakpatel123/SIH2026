@@ -585,6 +585,60 @@ def platforms_for(name):
     return 1 if 'halt' in n else 2
 
 
+STATION_FIXES = Path(__file__).with_name('station_fixes.json')
+
+
+def apply_station_fixes(rows, report):
+    """Correct mislabelled station points and add stations the point extract
+    lacks (OpenStreetMap maps some large stations only as an area). See
+    station_fixes.json for each entry and its reason."""
+    if not STATION_FIXES.exists():
+        return
+    fixes = json.loads(STATION_FIXES.read_text(encoding='utf-8'))
+    by_id = {r['osm_id']: r for r in rows}
+    corrected = []
+    for c in fixes.get('corrections', []):
+        r = by_id.get(str(c['osm_id']))
+        if r:
+            r.update({k: c[k] for k in ('name', 'ref', 'zone') if k in c})
+            corrected.append(r['name'])
+    added = []
+    for s in fixes.get('additions', []):
+        rows.append({'osm_id': str(s['osm_id']), 'name': s['name'], 'name_hi': s.get('name_hi', ''), 'ref': s['ref'],
+                     'zone': s.get('zone', ''), 'lon': float(s['lon']), 'lat': float(s['lat']),
+                     'is_station': True, 'foreign': False})
+        added.append(s['ref'])
+    report['station_fixes'] = {'corrected': corrected, 'added': added}
+
+
+TRACK_LINK_SNAP_M = 60.0
+
+
+def add_track_links(parts, way_tags, report):
+    """Draw short stretches of line that OpenStreetMap has not mapped (listed
+    in station_fixes.json). Each end snaps to the nearest existing track
+    vertex, so the link joins the real line exactly."""
+    if not STATION_FIXES.exists():
+        return
+    links = json.loads(STATION_FIXES.read_text(encoding='utf-8')).get('track_links', [])
+    if not links:
+        return
+    allxy = np.concatenate(parts)
+    done = []
+    for link in links:
+        ends = []
+        for lon, lat in (link['from'], link['to']):
+            d = haversine_m(allxy[:, 0], allxy[:, 1], lon, lat)
+            k = int(np.argmin(d))
+            if d[k] > TRACK_LINK_SNAP_M:
+                raise SystemExit(f"track link end {lon},{lat} is {d[k]:.0f} m from any track; fix station_fixes.json")
+            ends.append(allxy[k])
+        parts.append(np.array(ends, dtype=np.float64))
+        way_tags.append({'railway': 'rail', 'usage': 'main', 'name': link.get('name', ''), 'fix': 'manual_link'})
+        done.append(f"{link.get('name', '')}: {haversine_m(ends[0][0], ends[0][1], ends[1][0], ends[1][1]):.0f} m")
+    report['track_links'] = done
+
+
 def select_stations(raw, report):
     excluded = Counter()
     rows = []
@@ -617,6 +671,7 @@ def select_stations(raw, report):
                      'zone': (t.get('operator') or '').strip(), 'lon': float(g['coordinates'][0]),
                      'lat': float(g['coordinates'][1]), 'is_station': t.get('railway') == 'station',
                      'foreign': foreign})
+    apply_station_fixes(rows, report)
     # Merge duplicate nodes of the same station.
     by_name = defaultdict(list)
     for r in rows:
@@ -853,6 +908,7 @@ def main():
                 way_tags.append(tags)
                 parts.append(np.asarray(line, dtype=np.float64)[:, :2])
     del tracks
+    add_track_links(parts, way_tags, report)
     lens = np.array([len(p) for p in parts])
     allxy = np.concatenate(parts)
     way_of_vertex = np.repeat(np.arange(len(parts)), lens)

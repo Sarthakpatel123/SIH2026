@@ -1370,6 +1370,28 @@ h3 {
   margin-top: 12px;
 }
 
+.zone-about {
+  margin-top: 8px;
+  color: var(--ink-2);
+  max-width: 62ch;
+}
+
+.line-list {
+  display: grid;
+  gap: 4px;
+}
+
+.line-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+}
+
+.line-list .muted {
+  font-variant-numeric: tabular-nums;
+}
+
 .zone-links {
   display: flex;
   flex-wrap: wrap;
