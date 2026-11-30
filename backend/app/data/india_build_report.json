@@ -1,0 +1,98 @@
+{
+  "tracks": {
+    "osm_ways": 100583,
+    "skipped_by_type": {},
+    "vertices": 1006499,
+    "nodes": 880887,
+    "segments": 905604,
+    "pieces_before_repair": 621,
+    "pieces_after_snapping": 224,
+    "pieces_after_bridging": 25,
+    "largest_piece_share_of_nodes": 0.9991
+  },
+  "dangling_ends_before_repair": 20927,
+  "near_miss_snaps": 3010,
+  "gap_bridges": {
+    "between_pieces": 164,
+    "facing_breaks": 694,
+    "length_m_percentiles": {
+      "50": 249.1,
+      "90": 529.9,
+      "99": 1183.8
+    },
+    "longest_m": 1915.7
+  },
+  "piece_joins": [
+    {
+      "piece_track_km": 11.1,
+      "gap_m": 484,
+      "from": [
+        25.67249,
+        76.18879
+      ],
+      "to": [
+        25.66814,
+        76.18878
+      ]
+    },
+    {
+      "piece_track_km": 127.4,
+      "gap_m": 2107,
+      "from": [
+        26.30366,
+        77.619
+      ],
+      "to": [
+        26.30139,
+        77.59804
+      ]
+    },
+    {
+      "piece_track_km": 3.9,
+      "gap_m": 3404,
+      "from": [
+        22.71734,
+        81.94259
+      ],
+      "to": [
+        22.71026,
+        81.91033
+      ]
+    }
+  ],
+  "stations": {
+    "source_records": 10254,
+    "excluded": {
+      "metro / monorail / light rail": 920,
+      "no id or name": 20,
+      "under construction / disused": 46
+    },
+    "duplicate_nodes_merged": 53,
+    "candidates": 9215,
+    "foreign_border_stations": 28,
+    "attached_to_track": 9145,
+    "too_far_from_any_track": 70,
+    "dropped_untagged_fragments": [
+      [
+        "Mondorbag",
+        "Shashidal"
+      ]
+    ]
+  },
+  "station_graph_raw_edges": 10858,
+  "graph": {
+    "stations": 9115,
+    "edges": 10831,
+    "connected_components": 1,
+    "largest_component_stations": 9115,
+    "largest_component_share": 1.0,
+    "degree_1": 207,
+    "degree_2": 6697,
+    "degree_3_plus": 2211,
+    "gap_bridged_edges": 162,
+    "freight_corridor_edges": 58,
+    "other_components": []
+  },
+  "build_seconds": 42.5,
+  "note": "Topology from shared OSM vertices (no crossing-based noding); direction-checked near-miss snapping and gap bridging (every repair link is listed in india_topology_qa.geojson); Indian Railways stations only; duplicate station nodes merged; no edges dropped for being short."
+}

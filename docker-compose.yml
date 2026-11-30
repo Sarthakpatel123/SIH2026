@@ -1,6 +1,12 @@
 services:
   backend:
-    build: ./backend
+    build:
+      context: ./backend
+      args:
+        # Rebuild the national network inside the image instead of using the
+        # committed app/data/india_full.json:
+        #   REBUILD_NETWORK=1 docker compose up --build
+        REBUILD_NETWORK: "${REBUILD_NETWORK:-0}"
     container_name: railtwin-backend
     ports:
       - "8000:8000"
@@ -18,6 +24,69 @@ services:
     ports:
       - "3000:80"
     restart: unless-stopped
+    volumes:
+      # Optional self-hosted basemap (PMTiles regional extract, see
+      # docs/BASEMAP_SELFHOST.md). An empty ./data/basemap is fine: the rail
+      # network is drawn on a plain background until the file is there.
+      - ./data/basemap:/usr/share/nginx/basemap-data:ro
     depends_on:
       backend:
         condition: service_healthy
+
+  # --- Optional GIS tile pipeline (PostGIS -> Martin) -------------------------
+  # Not needed to run the app: the frontend draws the network from
+  # /api/topology. Start it with:   docker compose --profile gis up --build
+  # See docs/POSTGIS_TILE_PIPELINE.md.
+  postgis:
+    image: postgis/postgis:16-3.4
+    container_name: railtwin-postgis
+    profiles: ["gis"]
+    environment:
+      POSTGRES_DB: railtwin
+      POSTGRES_USER: railtwin
+      POSTGRES_PASSWORD: railtwin
+    volumes:
+      - postgis-data:/var/lib/postgresql/data
+      # Applied once on an empty data volume (postgres' docker-entrypoint-initdb.d).
+      - ./backend/postgis/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./backend/postgis/schema.sql:/schema.sql:ro
+    ports:
+      - "5432:5432"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U railtwin -d railtwin"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  martin:
+    image: ghcr.io/maplibre/martin:latest
+    container_name: railtwin-martin
+    profiles: ["gis"]
+    depends_on:
+      postgis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://railtwin:railtwin@postgis:5432/railtwin
+    ports:
+      - "3001:3000"
+    restart: unless-stopped
+
+  # One-off loader, run explicitly after the GIS services are up:
+  #   docker compose --profile gis --profile gis-tools run --rm tile-loader \
+  #     --network-id india_full \
+  #     --network-name "India Rail Network -- Full Geographic" \
+  #     --json /data/india_full.json \
+  #     --dsn postgresql://railtwin:railtwin@postgis:5432/railtwin
+  tile-loader:
+    build: ./backend/postgis
+    profiles: ["gis-tools"]
+    depends_on:
+      postgis:
+        condition: service_healthy
+    volumes:
+      - ./backend/app/data:/data:ro
+
+volumes:
+  postgis-data:

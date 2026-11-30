@@ -26,6 +26,7 @@ from .routing_engine import EdgeState, RouteWeights, find_best_route
 # (shunting, load checks), effectively none for emergency traffic which gets
 # waved through. This is physically enforced in step(), not just a solver hint.
 MIN_DWELL_TICKS = {"passenger": 1, "freight": 2, "emergency": 0}
+ON_TIME_TOLERANCE_MIN = 15.0
 DEFAULT_DWELL_TICKS = 1
 TURNAROUND_TICKS = 6
 JUNCTION_LOCK_TICKS = 2
@@ -80,8 +81,10 @@ class SimulationEngine:
         self.start_clock_min: float = spec.start_clock_min
 
         self.stations: List[Station] = list(spec.stations)
+        self._station_by_id: Dict[str, Station] = {st.id: st for st in self.stations}
         self.edges_factory = spec.edges_factory
         self.edges: List[Edge] = spec.edges_factory()
+        self._rebuild_edge_indexes()
         self.train_seed: List[Dict] = spec.train_seed
         self.trains: List[Train] = build_seed_trains(spec.train_seed, self.edges, spec.start_clock_min)
         self.junction_station_ids: Set[str] = compute_junction_ids(self.edges)
@@ -103,6 +106,23 @@ class SimulationEngine:
         self.routing_stats = {"route_requests": len(self.trains), "safe_routes": len(self.trains), "failed_routes": 0, "routes_calculated": len(self.trains), "successful_reroutes": 0, "failed_reroutes": 0, "manual_routes": 0}
         self._log(f"[{self.server_name}] Simulation initialized. {len(self.stations)} stations, {len(self.edges)} track segments, {len(self.trains)} scheduled services.", "info")
 
+    def _rebuild_edge_indexes(self):
+        """Build constant-time lookups for the national graph.
+
+        `find_edge()` is intentionally a simple list scan for compatibility
+        with the older network modules, but doing that scan from every train
+        on every tick is prohibitively expensive once India has 100k+ track
+        features. The simulation owns its edge list, so it can safely keep
+        these indexes alongside it.
+        """
+        self._edge_by_id = {e.id: e for e in self.edges}
+        self._edge_by_pair = {}
+        for e in self.edges:
+            self._edge_by_pair.setdefault(frozenset((e.from_id, e.to_id)), e)
+
+    def _find_edge(self, s1: str, s2: str):
+        return self._edge_by_pair.get(frozenset((s1, s2)))
+
     # ---------------- logging ----------------
     def _log(self, text: str, level: str = "info"):
         self.events.append({"t": self.sim_time, "text": text, "level": level})
@@ -111,6 +131,7 @@ class SimulationEngine:
     # ---------------- lifecycle ----------------
     def reset(self):
         self.edges = self.edges_factory()
+        self._rebuild_edge_indexes()
         self.trains = build_seed_trains(self.train_seed, self.edges, self.start_clock_min)
         self.junction_station_ids = compute_junction_ids(self.edges)
         self.tick_count = 0
@@ -139,10 +160,18 @@ class SimulationEngine:
         clone.emergency_depot_id = self.emergency_depot_id
         clone.start_clock_min = self.start_clock_min
         clone.stations = self.stations  # static, safe to share
+        clone._station_by_id = self._station_by_id
         clone.edges_factory = self.edges_factory
         clone.train_seed = self.train_seed
         clone.junction_station_ids = set(self.junction_station_ids)
-        clone.edges = copy.deepcopy(self.edges)
+        # Copy only the mutable per-edge state; the (large, immutable) track
+        # geometry is shared rather than deep-copied on every what-if run.
+        clone.edges = []
+        for e in self.edges:
+            ce = copy.copy(e)
+            ce.occupied_by = list(e.occupied_by)
+            clone.edges.append(ce)
+        clone._rebuild_edge_indexes()
         clone.trains = copy.deepcopy(self.trains)
         clone.tick_count = self.tick_count
         clone.sim_time = self.sim_time
@@ -197,7 +226,7 @@ class SimulationEngine:
         # failure was still supposed to be holding). One edge, one incident
         # at a time -- exactly matching control_track()'s guard below.
         if self._incident_already_active(edge_id):
-            self._log(f"Incident already active on {edge_id}; duplicate trigger ignored.", "warning")
+            self._log(f"Incident already active on {self._edge_label(edge_id)}; duplicate trigger ignored.", "warning")
             return {"ok": False, "duplicate": True, "edge_id": edge_id, "incident_type": incident_type}
 
         """Block a synthetic track section and let the routing engine react.
@@ -205,7 +234,7 @@ class SimulationEngine:
         gets its own entry in self.disasters -- so this no longer refuses
         just because another, different section is already down."""
         endpoints = self._edge_endpoints(edge_id)
-        edge = find_edge(self.edges, *endpoints)
+        edge = self._find_edge(*endpoints)
         if edge is None:
             return {"ok": False, "error": f"Track {edge_id} not found"}
         incident_type = incident_type if incident_type in {"flood", "track_failure"} else "flood"
@@ -240,10 +269,9 @@ class SimulationEngine:
         self.routing_stats["route_requests"] += 1
         self.routing_stats["safe_routes"] += 1
         if not silent:
-            via = " → ".join(self._station_name(s) for s in route[1:-1])
             self._log(
-                f"Emergency Depot dispatching relief train {relief.id} → "
-                f"{self._station_name(route[-1])}" + (f" via {via}." if via else "."),
+                f"Relief train {relief.id} dispatched from {self._station_name(route[0])} to "
+                f"{self._station_name(route[-1])}: {self._route_text(route)}.",
                 "emergency",
             )
         return {"ok": True, "edge_id": edge_id, "incident_type": incident_type, "relief_train": relief.id}
@@ -258,7 +286,7 @@ class SimulationEngine:
 
     def control_track(self, edge_id: str, action: str, duration_min: float = 42) -> Dict:
         """Dispatcher infrastructure authority for the synthetic network."""
-        edge = next((e for e in self.edges if e.id == edge_id), None)
+        edge = self._edge_by_id.get(edge_id)
         if edge is None:
             return {"ok": False, "error": f"Track {edge_id} not found"}
         action = action.lower().strip()
@@ -411,7 +439,7 @@ class SimulationEngine:
                     tr.waiting_since_tick = self.tick_count
                 self._log(
                     f"SAFETY STOP — {tr.service_id} halted in place on blocked "
-                    f"{edge.id}. No movement or delay accrual until clearance.",
+                    f"{self._edge_label(edge.id)}. No movement or delay accrual until clearance.",
                     "critical",
                 )
                 continue
@@ -437,7 +465,7 @@ class SimulationEngine:
                     self.routing_stats["successful_reroutes"] += 1
                     self._log(
                         f"AUTO REROUTE — {tr.service_id} diverted before "
-                        f"{edge.id}: {' → '.join(tr.route)}.",
+                        f"{self._edge_label(edge.id)}: {self._route_text(tr.route)}.",
                         "reroute",
                     )
                 else:
@@ -450,7 +478,7 @@ class SimulationEngine:
                     self.routing_stats["failed_reroutes"] += 1
                     self._log(
                         f"ROUTE HOLD — {tr.service_id} has no safe path around "
-                        f"blocked {edge.id}.",
+                        f"blocked {self._edge_label(edge.id)}.",
                         "critical",
                     )
 
@@ -476,13 +504,13 @@ class SimulationEngine:
                 self.routing_stats["routes_calculated"] += 1
                 self.routing_stats["safe_routes"] += 1
                 self.routing_stats["successful_reroutes"] += 1
-                self._log(f"AUTO REROUTE — {tr.id} diverted around {edge.id}: {' → '.join(tr.route)}.", "reroute")
+                self._log(f"AUTO REROUTE — {tr.service_id} diverted around {self._edge_label(edge.id)}: {self._route_text(tr.route)}.", "reroute")
             else:
                 self.routing_stats["route_requests"] += 1
                 self.routing_stats["routes_calculated"] += 1
                 self.routing_stats["failed_routes"] += 1
                 self.routing_stats["failed_reroutes"] += 1
-                self._log(f"ROUTE FAILURE — {tr.id} has no safe path around {edge.id}.", "critical")
+                self._log(f"ROUTE FAILURE — {tr.service_id} has no safe path around {self._edge_label(edge.id)}.", "critical")
 
     def add_freight_order(self, origin: str, destination: str, cargo: str, quantity: float):
         """Spawns freight train(s) fulfilling a business shipment request.
@@ -500,7 +528,7 @@ class SimulationEngine:
         if not path:
             raise ValueError(f"No safe route from {origin} to {destination}")
 
-        route_edges = [find_edge(self.edges, a, b) for a, b in zip(path, path[1:])]
+        route_edges = [self._find_edge(a, b) for a, b in zip(path, path[1:])]
         per_slot_ratings = [e.max_load / max(1, e.capacity) for e in route_edges if e and e.max_load > 0]
         ceiling = min(per_slot_ratings) if per_slot_ratings else None
 
@@ -541,7 +569,7 @@ class SimulationEngine:
                         avoid_edge_ids=used_edge_ids, avoid_blocked=True,
                     )
                     if alt and len(alt) > 1:
-                        alt_edges = [find_edge(self.edges, a, b) for a, b in zip(alt, alt[1:])]
+                        alt_edges = [self._find_edge(a, b) for a, b in zip(alt, alt[1:])]
                         alt_ratings = [e.max_load / max(1, e.capacity) for e in alt_edges if e and e.max_load > 0]
                         current_path = alt
                         current_ceiling = min(alt_ratings) if alt_ratings else ceiling
@@ -553,7 +581,7 @@ class SimulationEngine:
                         current_path, current_ceiling = path, ceiling
             n_workings = len(train_ids)
             route_note = (f" across {distinct_routes} distinct routes" if distinct_routes > 1
-                         else f" via {' → '.join(path)}")
+                         else f" via {self._route_text(path)}")
             self._log(
                 f"Freight order accepted: {quantity}t {cargo} {origin}→{destination} exceeds "
                 f"{ceiling:.0f}t per working on this route; split into {n_workings} workings"
@@ -564,8 +592,8 @@ class SimulationEngine:
 
         train_id = self._spawn_single_freight_working(path, cargo, quantity, dep_offset=0)
         service_label = next((t.service_id for t in self.trains if t.id == train_id), train_id)
-        self._log(f"Freight order accepted: {quantity}t {cargo} {origin}→{destination}. "
-                  f"Working {service_label} scheduled via {' → '.join(path)}.", "freight")
+        self._log(f"Freight order accepted: {quantity}t {cargo} from {self._station_name(origin)} to "
+                  f"{self._station_name(destination)}. Working {service_label}: {self._route_text(path)}.", "freight")
         return train_id
 
     def _spawn_single_freight_working(self, path: List[str], cargo: str, quantity: float, dep_offset: int) -> str:
@@ -635,7 +663,7 @@ class SimulationEngine:
         self.routing_stats["routes_calculated"] += 1
         self.routing_stats["safe_routes"] += 1
         self.routing_stats["manual_routes"] += 1
-        self._log(f"MANUAL ROUTE — {tr.id}: {' → '.join(full)}", "route")
+        self._log(f"MANUAL ROUTE — {tr.service_id}: {self._route_text(full)}.", "route")
         return {"ok": True, "train_id": tr.id, "unit_id": tr.unit_id, "service_id": tr.service_id, "route": full}
 
     def _next_working_number(self, tr: Train) -> str:
@@ -704,7 +732,7 @@ class SimulationEngine:
         self._log(
             f"TURNAROUND — {tr.unit_id}: {tr.service_id} formed at "
             f"{self._station_name(origin)} for "
-            f"{self._station_name(route[-1])} via {' → '.join(self._station_name(s) for s in route[1:-1]) or 'direct route'}.",
+            f"{self._station_name(route[-1])}: {self._route_text(route)}.",
             "turnaround",
         )
         self.routing_stats["route_requests"] += 1
@@ -725,7 +753,7 @@ class SimulationEngine:
         """
         cargo_options = self.recommended_cargo or ["Steel", "Electronics", "Machinery", "Grain"]
         tr.cargo = random.choice(cargo_options)
-        route_edges = [find_edge(self.edges, a, b) for a, b in zip(tr.route, tr.route[1:])]
+        route_edges = [self._find_edge(a, b) for a, b in zip(tr.route, tr.route[1:])]
         per_slot_ratings = [e.max_load / max(1, e.capacity) for e in route_edges if e and e.max_load > 0]
         ceiling = min(per_slot_ratings) if per_slot_ratings else 200.0
         floor = min(60.0, ceiling * 0.3)
@@ -741,7 +769,11 @@ class SimulationEngine:
         self._release_platform(final_station, tr.id)
         tr.completed_services += 1
         tr.completed_arrivals += 1
-        if tr.actual_arrival <= tr.scheduled_arrival + 1e-9:
+        # On time = arrived within ON_TIME_TOLERANCE_MIN of its running time.
+        # tr.delay holds only time lost to congestion, blocks and holds (not
+        # booked stops); the timetable figure mixes ticks with minutes, so it
+        # marked every long-distance train late.
+        if tr.delay <= ON_TIME_TOLERANCE_MIN:
             tr.on_time_arrivals += 1
 
         if tr.type == "emergency":
@@ -879,7 +911,7 @@ class SimulationEngine:
         new_route, score, diag = result
         current_edges = []
         for a, b in zip(tr.route[tr.route_idx:], tr.route[tr.route_idx + 1:]):
-            e = find_edge(self.edges, a, b)
+            e = self._find_edge(a, b)
             if e:
                 current_edges.append(EdgeState(
                     src=a, dst=b, distance=e.length,
@@ -924,7 +956,7 @@ class SimulationEngine:
             self.routing_stats["successful_reroutes"] += 1
             self._log(
                 f"AUTO REROUTE — {tr.service_id} waited {waited:.0f} min "
-                f"({reason}); selected {' → '.join(new_route)}.",
+                f"({reason}); selected {self._route_text(new_route)}.",
                 "reroute",
             )
             self._clear_waiting(tr)
@@ -964,7 +996,7 @@ class SimulationEngine:
 
             blocked_ahead = None
             for a, b in zip(remaining, remaining[1:]):
-                edge = find_edge(self.edges, a, b)
+                edge = self._find_edge(a, b)
                 if edge and edge.blocked:
                     blocked_ahead = edge
                     break
@@ -1009,8 +1041,8 @@ class SimulationEngine:
                 self.routing_stats["successful_reroutes"] += 1
                 self._log(
                     f"PROACTIVE REROUTE — {tr.service_id}: known blocked "
-                    f"{blocked_ahead.id} ahead. Safe route selected: "
-                    f"{' → '.join(tr.route)}.",
+                    f"{self._edge_label(blocked_ahead.id)} ahead. Safe route selected: "
+                    f"{self._route_text(tr.route)}.",
                     "reroute",
                 )
             else:
@@ -1032,7 +1064,7 @@ class SimulationEngine:
         frm, to = tr.current_leg()
         if not frm or not to:
             return None
-        edge = find_edge(self.edges, frm, to)
+        edge = self._find_edge(frm, to)
         if edge is not None and edge.blocked:
             return edge
         return None
@@ -1043,7 +1075,7 @@ class SimulationEngine:
             return None
         remaining = tr.route[tr.route_idx:]
         for a, b in zip(remaining, remaining[1:]):
-            edge = find_edge(self.edges, a, b)
+            edge = self._find_edge(a, b)
             if edge is not None and edge.blocked:
                 return edge
         return None
@@ -1062,7 +1094,7 @@ class SimulationEngine:
             self._safety_logged.add(key)
             self._log(
                 f"SAFETY HOLD — {tr.service_id} stopped at its exact position "
-                f"on blocked {edge.id}. Movement authority = 0.",
+                f"on blocked {self._edge_label(edge.id)}. Movement authority = 0.",
                 "critical",
             )
 
@@ -1111,8 +1143,8 @@ class SimulationEngine:
                     self.routing_stats["successful_reroutes"] += 1
                     self._log(
                         f"PROACTIVE REROUTE — {tr.service_id}: blocked "
-                        f"{current_block.id} detected at departure. Safe route: "
-                        f"{' → '.join(tr.route)}.",
+                        f"{self._edge_label(current_block.id)} detected at departure. Safe route: "
+                        f"{self._route_text(tr.route)}.",
                         "reroute",
                     )
                     return False
@@ -1169,8 +1201,8 @@ class SimulationEngine:
                     self.routing_stats["safe_routes"] += 1
                     self.routing_stats["successful_reroutes"] += 1
                     self._log(
-                        f"PROACTIVE REROUTE — {tr.service_id}: {ahead.id} is "
-                        f"blocked ahead. Safe route: {' → '.join(tr.route)}.",
+                        f"PROACTIVE REROUTE — {tr.service_id}: {self._edge_label(ahead.id)} is "
+                        f"blocked ahead. Safe route: {self._route_text(tr.route)}.",
                         "reroute",
                     )
                     return False
@@ -1258,7 +1290,7 @@ class SimulationEngine:
                 tr.status = "arrived"
                 continue
 
-            edge = find_edge(self.edges, frm, to)
+            edge = self._find_edge(frm, to)
             if edge is None:
                 # The route data references a track that doesn't exist --
                 # normally a data bug (e.g. a hand-written seed/freight route
@@ -1275,8 +1307,8 @@ class SimulationEngine:
                         tr.rerouted = True
                         healed = True
                         self._log(
-                            f"ROUTE REPAIR — {tr.service_id}: no track {frm}→{to} in the "
-                            f"working timetable; recalculated via {' → '.join(alt)}.",
+                            f"ROUTE REPAIR — {tr.service_id}: no track {self._station_name(frm)} → {self._station_name(to)} in the "
+                            f"working timetable; recalculated via {self._route_text(alt)}.",
                             "reroute",
                         )
                 if not healed:
@@ -1392,7 +1424,7 @@ class SimulationEngine:
         # build that shape, not a flat list of tuples.
         resources: Dict[str, Dict] = {}
         for edge_id, waiters in pending_edges.items():
-            edge = next((e for e in self.edges if e.id == edge_id), None)
+            edge = self._edge_by_id.get(edge_id)
             if edge is None or edge.blocked:
                 continue
             remaining = edge.capacity - len(edge.occupied_by)
@@ -1424,7 +1456,7 @@ class SimulationEngine:
                         continue
 
                     if resource_type == "edge":
-                        edge = next((e for e in self.edges if e.id == resource_id), None)
+                        edge = self._edge_by_id.get(resource_id)
                         if edge is None or edge.blocked:
                             continue
                         if not edge.has_room(winner.id):
@@ -1465,7 +1497,7 @@ class SimulationEngine:
 
         for d in due:
             edge_id = d["edge_id"]
-            edge = find_edge(self.edges, *self._edge_endpoints(edge_id))
+            edge = self._find_edge(*self._edge_endpoints(edge_id))
             label = self._edge_label(edge_id)
             still_covered = edge_id in still_blocked_edge_ids
 
@@ -1511,36 +1543,55 @@ class SimulationEngine:
             occ.discard(train_id)
 
     def _station_platforms(self, station_id: str) -> int:
-        for s in self.stations:
-            if s.id == station_id:
-                return s.platforms
-        return 1
+        st = self._station_by_id.get(station_id)
+        return st.platforms if st else 1
 
     # ---------------- helpers ----------------
     def _edge_endpoints(self, edge_id: str):
-        for e in self.edges:
-            if e.id == edge_id:
-                return e.from_id, e.to_id
-        return None, None
+        e = self._edge_by_id.get(edge_id)
+        return (e.from_id, e.to_id) if e else (None, None)
 
     def _station_name(self, station_id: str) -> str:
-        for s in self.stations:
-            if s.id == station_id:
-                return s.name
-        return station_id
+        st = self._station_by_id.get(station_id)
+        return st.name if st else station_id
 
     def _edge_label(self, edge_id: str) -> str:
         frm, to = self._edge_endpoints(edge_id)
+        if frm is None:
+            return str(edge_id)
         return f"{self._station_name(frm)} ↔ {self._station_name(to)}"
 
+    def _route_text(self, route) -> str:
+        """Route for the control log: every station on short (demo) routes;
+        on long national routes the two ends plus a few principal stations."""
+        route = list(route or [])
+        if len(route) <= 7:
+            return " → ".join(self._station_name(s) for s in route)
+        inner = route[1:-1]
+        major = [s for s in inner if getattr(self._station_by_id.get(s), "kind", "") in ("hub", "junction")]
+        pool = major if len(major) >= 3 else inner
+        step = max(1, len(pool) // 4)
+        picks = pool[step - 1::step][:3]
+        names = [self._station_name(route[0])] + [self._station_name(s) for s in picks] + [self._station_name(route[-1])]
+        return " → ".join(names) + f" ({len(route) - 1} sections)"
+
     def _affected_train_ids(self):
-        blocked = [e for e in self.edges if e.blocked]
+        # Active incidents are the authoritative source of blocked sections.
+        # Avoid scanning the entire 100k-edge national graph for every train
+        # on every websocket tick.
+        blocked_pairs = set()
+        for incident in self.disasters:
+            edge = self._edge_by_id.get(incident.get("edge_id"))
+            if edge is not None:
+                blocked_pairs.add(frozenset((edge.from_id, edge.to_id)))
+        if not blocked_pairs:
+            return []
         ids = []
         for tr in self.trains:
             if tr.status in {"available", "arrived"}:
                 continue
             frm, to = tr.current_leg()
-            if any(e.connects(frm, to) for e in blocked) if frm and to else False:
+            if frm and to and frozenset((frm, to)) in blocked_pairs:
                 ids.append(tr.id)
         return ids
 
@@ -1549,10 +1600,20 @@ class SimulationEngine:
         from the freight trains physically occupying it right now. Recomputed
         each time state is sent rather than tracked incrementally, so it can
         never drift out of sync with train position/state."""
+        # Build the tiny live freight lookup once. The previous implementation
+        # scanned the entire train list for every edge, making a national graph
+        # with tens of thousands of edges unnecessarily expensive on every
+        # websocket tick. Occupancy is already tracked on each edge, so sum
+        # only the trains that can actually contribute to that edge.
+        freight_by_id = {
+            tr.id: tr.quantity
+            for tr in self.trains
+            if tr.type == "freight" and tr.quantity > 0
+        }
         for e in self.edges:
             e.freight_load = round(sum(
-                tr.quantity for tr in self.trains
-                if tr.type == "freight" and tr.id in e.occupied_by
+                freight_by_id.get(train_id, 0.0)
+                for train_id in e.occupied_by
             ), 1)
 
     # ---------------- serialization ----------------

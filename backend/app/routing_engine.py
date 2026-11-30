@@ -68,16 +68,25 @@ def find_best_route(
             continue
         graph.setdefault(e.src, []).append(e)
 
-    pq = [(0.0, origin, [origin], [])]
+    # Predecessor map instead of carrying a copy of the path in every heap
+    # entry: identical results, but linear memory on national-scale routes.
+    pq = [(0.0, origin)]
     best: Dict[str, float] = {origin: 0.0}
+    via: Dict[str, EdgeState] = {}
 
     while pq:
-        cost, node, nodes, used = heappop(pq)
+        cost, node = heappop(pq)
         if cost > best.get(node, float("inf")):
             continue
         if node == destination:
+            used: List[EdgeState] = []
+            cur = node
+            while cur != origin:
+                used.append(via[cur])
+                cur = via[cur].src
+            used.reverse()
             return (
-                nodes,
+                [origin] + [e.dst for e in used],
                 cost,
                 {
                     "distance": sum(e.distance for e in used),
@@ -94,7 +103,8 @@ def find_best_route(
             new_cost = cost + step
             if new_cost < best.get(edge.dst, float("inf")):
                 best[edge.dst] = new_cost
-                heappush(pq, (new_cost, edge.dst, nodes + [edge.dst], used + [edge]))
+                via[edge.dst] = edge
+                heappush(pq, (new_cost, edge.dst))
     return None
 
 def explain_route(route: Sequence[EdgeState],

@@ -1,0 +1,50 @@
+// Map colours. The same values exist as CSS custom properties in styles.css;
+// MapLibre paint properties need concrete colours, so they live here too.
+// Signal colours carry meaning only: red = blocked/danger, amber = waiting,
+// green = clear. Nameboard yellow marks principal stations, as on platforms.
+export const PALETTE = {
+  light: {
+    ground: "#E3E8E6",
+    rail: "#7A868B",
+    railFreight: "#9C6B3C",
+    railOccupied: "#1F2B32",
+    repaired: "#7A3FC7",
+    blocked: "#C8102E",
+    route: "#1D4F91",
+    highlight: "#F7C600",
+    passenger: "#1D4F91",
+    freight: "#8C5A2B",
+    emergency: "#C8102E",
+    waiting: "#D98E04",
+    stationFill: "#FFFFFF",
+    stationStroke: "#4B575D",
+    majorFill: "#F7C600",
+    majorStroke: "#000000",
+    label: "#15191B",
+    labelHalo: "#E3E8E6",
+    trainStroke: "#FFFFFF",
+  },
+  dark: {
+    ground: "#12191C",
+    rail: "#5E6D74",
+    railFreight: "#B98552",
+    railOccupied: "#E6ECEE",
+    repaired: "#B48CFF",
+    blocked: "#FF4D5A",
+    route: "#7EAAF2",
+    highlight: "#F7C600",
+    passenger: "#7EAAF2",
+    freight: "#D19A63",
+    emergency: "#FF4D5A",
+    waiting: "#F0A92C",
+    stationFill: "#12191C",
+    stationStroke: "#AEBBC1",
+    majorFill: "#F7C600",
+    majorStroke: "#000000",
+    label: "#E6ECEE",
+    labelHalo: "#12191C",
+    trainStroke: "#12191C",
+  },
+};
+
+export const TRAIN_COLOR_KEYS = { passenger: "passenger", freight: "freight", emergency: "emergency" };
