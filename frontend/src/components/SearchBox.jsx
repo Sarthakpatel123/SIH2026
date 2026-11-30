@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
-import { searchStations, searchTrains } from "../lib/search";
+import { searchStations, searchTrains, searchZones } from "../lib/search";
 import { zoneName, trainTypeLabel } from "../lib/network";
 
 export default function SearchBox({ topo, trains, onPick }) {
@@ -10,9 +10,10 @@ export default function SearchBox({ topo, trains, onPick }) {
   const inputRef = useRef(null);
 
   const results = useMemo(() => {
+    const zs = searchZones(topo, query).map((z) => ({ kind: "zone", id: z.code, z }));
     const ts = searchTrains(trains, query).map((t) => ({ kind: "train", id: t.id, t }));
-    const ss = searchStations(topo, query, 8 - ts.length).map((s) => ({ kind: "station", id: s.id, s }));
-    return [...ts, ...ss];
+    const ss = searchStations(topo, query, 8 - zs.length - ts.length).map((s) => ({ kind: "station", id: s.id, s }));
+    return [...zs, ...ts, ...ss];
   }, [topo, trains, query]);
 
   const pick = (r) => {
@@ -35,11 +36,11 @@ export default function SearchBox({ topo, trains, onPick }) {
     <div className="search" role="search">
       <label className="search-field">
         <Search size={16} aria-hidden="true" />
-        <span className="sr-only">Find a station or train</span>
+        <span className="sr-only">Find a station, train or zone</span>
         <input
           ref={inputRef}
           value={query}
-          placeholder="Find a station, code or train"
+          placeholder="Find a station, code, train or zone"
           onChange={(e) => { setQuery(e.target.value); setOpen(true); setActive(0); }}
           onFocus={() => setOpen(true)}
           onBlur={() => setTimeout(() => setOpen(false), 120)}
@@ -58,7 +59,7 @@ export default function SearchBox({ topo, trains, onPick }) {
       </label>
       {showList && (
         <ul id="search-results" className="search-results" role="listbox">
-          {results.length === 0 && <li className="search-empty">No station or train matches “{query.trim()}”.</li>}
+          {results.length === 0 && <li className="search-empty">No station, train or zone matches “{query.trim()}”.</li>}
           {results.map((r, i) => (
             <li
               key={`${r.kind}-${r.id}`}
@@ -68,7 +69,12 @@ export default function SearchBox({ topo, trains, onPick }) {
               onMouseDown={(e) => { e.preventDefault(); pick(r); }}
               onMouseEnter={() => setActive(i)}
             >
-              {r.kind === "station" ? (
+              {r.kind === "zone" ? (
+                <>
+                  <span className="result-main"><span className="result-zone">{r.z.code}</span>{r.z.name}</span>
+                  <span className="result-meta">Railway zone, {r.z.hq}</span>
+                </>
+              ) : r.kind === "station" ? (
                 <>
                   <span className="result-main">{r.s.name}</span>
                   <span className="result-meta">{[r.s.ref, zoneName(r.s.zone)].filter(Boolean).join(", ")}</span>

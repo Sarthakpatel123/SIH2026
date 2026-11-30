@@ -1277,10 +1277,176 @@ h3 {
   margin-top: 4px;
 }
 
+/* ---- zones -------------------------------------------------------------------- */
+
+/* A zone page needs room for its lists, so the panel widens while one is open. */
+.workspace.is-wide {
+  grid-template-columns: minmax(0, 1fr) 452px;
+}
+
+.zone-list {
+  display: grid;
+  margin-top: 14px;
+}
+
+.zone-list li + li {
+  border-top: 1px solid var(--rule);
+}
+
+.zone-list button {
+  display: grid;
+  grid-template-columns: 3.4em minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0 12px;
+  width: 100%;
+  padding: 10px 4px 9px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.zone-list button:hover {
+  background: var(--panel-2);
+}
+
+.zone-code {
+  grid-row: 1 / span 3;
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.zone-name {
+  font-weight: 700;
+}
+
+.zone-live {
+  font-size: 13px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.zone-meta {
+  grid-column: 2 / -1;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.zone-list .tag {
+  grid-column: 2 / -1;
+  justify-self: start;
+  margin-top: 4px;
+}
+
+.tag-plain {
+  color: var(--ink-2);
+  background: var(--panel-2);
+  border: 1px solid var(--rule);
+  font-weight: 500;
+}
+
+.zone-head {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.zone-board {
+  font-size: 46px;
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: -0.015em;
+}
+
+.zone-title {
+  margin-top: 6px;
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.zone-head .facts {
+  margin-top: 12px;
+}
+
+.zone-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+
+.zone-page .block {
+  margin-top: 0;
+}
+
+.zone-note {
+  margin-top: 10px;
+}
+
+.tabs.subtabs {
+  margin-top: 26px;
+  padding: 0;
+}
+
+.list-filter input {
+  width: 100%;
+  margin: 14px 0 8px;
+  padding: 7px 10px 6px;
+  background: var(--panel-2);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+}
+
+.station-list {
+  display: grid;
+}
+
+.station-list li + li {
+  border-top: 1px solid var(--rule);
+}
+
+.station-list button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 10px;
+  width: 100%;
+  padding: 8px 4px 7px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.station-list button:hover {
+  background: var(--panel-2);
+}
+
+.st-name {
+  font-weight: 700;
+}
+
+.st-code {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.st-meta {
+  grid-column: 1 / -1;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.result-zone {
+  margin-right: 8px;
+  font-weight: 800;
+}
+
 /* ---- small screens: map on top, inspector below ------------------------------ */
 
 @media (max-width: 960px) {
-  .workspace {
+  .workspace,
+  .workspace.is-wide {
     grid-template-columns: 1fr;
     grid-template-rows: minmax(52dvh, 1fr) auto;
   }

@@ -5,6 +5,7 @@ import { PALETTE } from "../lib/palette";
 import {
   trainCoords, remainingRouteEdges, boundsOfEdges, edgeMidpoint, edgeName, trainTypeLabel,
 } from "../lib/network";
+import { isInZone, stationZone } from "../lib/zones";
 
 const FONT_MEDIUM = ["Noto Sans Medium"];
 const FONT_REGULAR = ["Noto Sans Regular"];
@@ -40,7 +41,7 @@ function tracksData(topo) {
     features: topo.edges.map((e, i) => ({
       type: "Feature",
       id: i,
-      properties: { id: e.id, fo: e.freight_only ? 1 : 0, br: e.geometry_source === "osm_gap_bridged" ? 1 : 0 },
+      properties: { id: e.id, fo: e.freight_only ? 1 : 0, br: e.geometry_source === "osm_gap_bridged" ? 1 : 0, z: topo.edgeZone[i] || "" },
       geometry: { type: "LineString", coordinates: topo.lines[i] },
     })),
   };
@@ -52,7 +53,7 @@ function stationsData(topo) {
     features: topo.stations.map((s, i) => ({
       type: "Feature",
       id: i,
-      properties: { id: s.id, name: s.name, rank: topo.rank.get(s.id) || 1 },
+      properties: { id: s.id, name: s.name, rank: topo.rank.get(s.id) || 1, z: s.zone || "" },
       geometry: { type: "Point", coordinates: topo.coords.get(s.id) },
     })),
   };
@@ -159,12 +160,12 @@ function shortLabel(t) {
   return m ? m[1] : sid;
 }
 
-export default function RailMap({ topo, live, selection, onSelect, theme, showRepairs, focus }) {
+export default function RailMap({ topo, live, selection, onSelect, theme, showRepairs, focus, zone }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const ready = useRef(false);
   const props = useRef({});
-  props.current = { topo, live, selection, onSelect, theme, showRepairs };
+  props.current = { topo, live, selection, onSelect, theme, showRepairs, zone };
   const st = useRef({
     edgeStates: new Map(), routeEdges: new Set(), selectedEdge: null, incidents: new Map(),
     from: new Map(), to: new Map(), info: new Map(), shown: new Map(), t0: 0, raf: 0, fittedFor: null, theme,
@@ -259,7 +260,7 @@ export default function RailMap({ topo, live, selection, onSelect, theme, showRe
       const info = s.info.get(id);
       features.push({
         type: "Feature",
-        properties: { id, type: info.type, status: info.status, label: info.label, sel: id === selId },
+        properties: { id, type: info.type, status: info.status, label: info.label, sel: id === selId, z: info.zone },
         geometry: { type: "Point", coordinates: pos },
       });
     }
@@ -269,7 +270,7 @@ export default function RailMap({ topo, live, selection, onSelect, theme, showRe
   };
 
   const syncTrains = () => {
-    const { topo: t, live: l } = props.current;
+    const { topo: t, live: l, zone: zc } = props.current;
     if (!mapRef.current || !ready.current || !t) return;
     const s = st.current;
     const from = new Map();
@@ -284,7 +285,8 @@ export default function RailMap({ topo, live, selection, onSelect, theme, showRe
       const near = prev && Math.abs(prev[0] - pos[0]) + Math.abs(prev[1] - pos[1]) < 0.6;
       from.set(tr.id, near ? prev : pos);
       to.set(tr.id, pos);
-      info.set(tr.id, { type: tr.type, status: tr.status, label: shortLabel(tr) });
+      const zone = zc && isInZone(tr, t, zc) ? zc : stationZone(t, tr.route?.[tr.route_idx || 0]);
+      info.set(tr.id, { type: tr.type, status: tr.status, label: shortLabel(tr), zone });
     }
     s.from = from;
     s.to = to;
@@ -300,12 +302,32 @@ export default function RailMap({ topo, live, selection, onSelect, theme, showRe
     }
   };
 
+  // With a zone open, everything outside it fades back: its lines, stations,
+  // labels and trains. Blocked, occupied and routed sections keep full strength.
+  const applyZone = () => {
+    const map = mapRef.current;
+    if (!map || !ready.current || !map.getLayer("trains")) return;
+    const z = props.current.zone;
+    const inZone = (on, off) => (z ? ["case", ["==", ["get", "z"], z], on, off] : on);
+    for (const id of ["rail", "rail-freight"]) map.setPaintProperty(id, "line-opacity", inZone(1, 0.2));
+    for (const r of [1, 2, 3, 4]) {
+      map.setPaintProperty(`stations-${r}`, "circle-opacity", inZone(1, 0.22));
+      map.setPaintProperty(`stations-${r}`, "circle-stroke-opacity", inZone(1, 0.22));
+      const byRank = ["==", ["get", "rank"], r];
+      map.setFilter(`labels-${r}`, z ? ["all", byRank, ["==", ["get", "z"], z]] : byRank);
+    }
+    map.setPaintProperty("trains", "circle-opacity", inZone(1, 0.3));
+    map.setPaintProperty("trains", "circle-stroke-opacity", inZone(1, 0.3));
+    map.setPaintProperty("train-labels", "text-opacity", inZone(1, 0));
+  };
+
   const restore = () => {
     syncTopology();
     syncEdges();
     syncSelection();
     syncTrains();
     applyRepairs();
+    applyZone();
   };
 
   // ---- create the map once ------------------------------------------------------
@@ -432,6 +454,7 @@ export default function RailMap({ topo, live, selection, onSelect, theme, showRe
   useEffect(() => { syncEdges(); syncTrains(); if (props.current.selection?.type === "train") syncSelection(); }, [live]);
   useEffect(() => { syncSelection(); syncTrains(); }, [selection]);
   useEffect(() => { applyRepairs(); }, [showRepairs]);
+  useEffect(() => { applyZone(); syncTrains(); }, [zone]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -449,6 +472,9 @@ export default function RailMap({ topo, live, selection, onSelect, theme, showRe
       const tr = (live?.trains || []).find((x) => x.id === focus.id);
       const b = tr && boundsOfEdges(remainingRouteEdges(tr, topo), topo);
       if (b) map.fitBounds(b, { padding: 80, maxZoom: 11, duration });
+    } else if (focus.type === "zone") {
+      const z = topo.zoneByCode?.get(focus.id);
+      if (z?.bounds) map.fitBounds(z.bounds, { padding: 56, duration });
     } else if (focus.type === "network" && topo.bounds) {
       map.fitBounds(topo.bounds, { padding: 48, duration });
     }

@@ -6,7 +6,7 @@ const ZONES = {
   SER: "South Eastern Railway", SCR: "South Central Railway", ECR: "East Central Railway",
   ECOR: "East Coast Railway", NCR: "North Central Railway", NWR: "North Western Railway",
   SECR: "South East Central Railway", SWR: "South Western Railway", WCR: "West Central Railway",
-  KR: "Konkan Railway", KRCL: "Konkan Railway", MR: "Metro Railway, Kolkata",
+  SCOR: "South Coast Railway", KR: "Konkan Railway", KRCL: "Konkan Railway", MR: "Metro Railway, Kolkata",
 };
 
 export function zoneName(code) {
@@ -71,6 +71,25 @@ export function indexTopology(raw) {
     west = Math.min(west, lng); east = Math.max(east, lng);
     south = Math.min(south, lat); north = Math.max(north, lat);
   }
+
+  // Zones: the backend's per-zone facts, each zone's stations (most important
+  // first) and, per edge, the zone it lies in ("" where it crosses a border).
+  const zones = raw.zones || [];
+  const zoneByCode = new Map(zones.map((z) => [z.code, z]));
+  const stationsByZone = new Map();
+  for (const s of stations) {
+    if (!s.zone) continue;
+    if (!stationsByZone.has(s.zone)) stationsByZone.set(s.zone, []);
+    stationsByZone.get(s.zone).push(s);
+  }
+  for (const list of stationsByZone.values()) {
+    list.sort((a, b) => rank.get(b.id) - rank.get(a.id) || a.name.localeCompare(b.name));
+  }
+  const edgeZone = edges.map((e) => {
+    const za = stationById.get(e.from_id)?.zone;
+    return za && za === stationById.get(e.to_id)?.zone ? za : "";
+  });
+
   const cumCache = new Map();
   return {
     serverId: raw.server_id,
@@ -84,6 +103,10 @@ export function indexTopology(raw) {
     neighbours,
     coords,
     rank,
+    zones,
+    zoneByCode,
+    stationsByZone,
+    edgeZone,
     bounds: Number.isFinite(west) ? [[west, south], [east, north]] : null,
     edgeBetween: (a, b) => byPair.get(pairKey(a, b)),
     cumulative(i) {

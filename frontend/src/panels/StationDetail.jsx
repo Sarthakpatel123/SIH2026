@@ -20,7 +20,18 @@ export default function StationDetail({ station, topo, live, pick, planFrom, pla
       <Nameboard station={station} />
       <dl className="facts">
         {station.ref && (<><dt>Station code</dt><dd>{station.ref}</dd></>)}
-        {station.zone && (<><dt>Zone</dt><dd>{zoneName(station.zone)}</dd></>)}
+        {station.zone && (
+          <>
+            <dt>Zone</dt>
+            <dd>
+              {topo.zoneByCode?.has(station.zone) ? (
+                <button type="button" className="link-btn" onClick={() => pick({ type: "zone", id: station.zone })}>
+                  {zoneName(station.zone)}
+                </button>
+              ) : zoneName(station.zone)}
+            </dd>
+          </>
+        )}
         <dt>Platforms modelled</dt><dd>{station.platforms}</dd>
         <dt>Lines out</dt><dd>{neighbours.length}</dd>
       </dl>
