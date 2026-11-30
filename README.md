@@ -54,7 +54,19 @@ Open <http://localhost:5173>. Vite proxies `/api` and `/ws` to port 8000.
 
 - **Run / Pause**, speed (1×, 2×, 5× simulated minutes per tick), **Auto-routing**
   and **Reset** are in the top bar, next to the network clock.
-- **Search** by station name, station code (`NGP`) or train number (`12951`).
+- **Search** by station name, station code (`NGP`), train number (`12951`) or
+  zone (`NCR`, `North Central`, `Prayagraj`).
+- **Zones** lists every railway zone with the trains in it now. A zone's page
+  shows its headquarters, divisions and network, live figures for the zone,
+  every train in it or heading into it, and all its stations; it can also
+  flood the zone's busiest section to show rerouting. While a zone is open the
+  map fades everything outside it. Zone pages can be linked directly, e.g.
+  `http://localhost:5173/#zone=NCR`.
+- **North Central Railway** has its own timetable of 41 workings: Rajdhanis,
+  Shatabdis, Gatimaan and Vande Bharat on the Delhi - Kanpur - Prayagraj and
+  Delhi - Agra - Jhansi main lines, local MEMUs, and coal, cement, stone and
+  container freight that uses the Eastern freight corridor. Departures are
+  compressed into the first ninety minutes so the zone fills up quickly.
 - Click a **station** for its nameboard, connections and the trains heading
   there; a **train** for its route, position, delay, hold/release and reroute;
   a **track section** to flood it, fail it or reopen it, and to forecast the
@@ -72,10 +84,10 @@ backend/                 FastAPI + OR-Tools (Python)
     main.py              REST + WebSocket API, tick loop
     simulation.py        SimulationEngine: movement, platforms, incidents, rerouting
     optimizer.py         CP-SAT departure ordering and what-if forecasting
-    routing_engine.py    congestion-aware route scoring
+    zones.py             railway zones: names, clean station assignment, summaries
     network.py           shortest safe paths (Dijkstra on section length)
     network_catalog.py   registered networks (India + two demo networks)
-    network_india_full.py  loads india_full.json, seeds national services
+    network_india_full.py  loads india_full.json, seeds national services and the NCR timetable
     data/
       india_full.json            the national station graph (generated)
       india_build_report.json    build statistics and repairs
@@ -103,7 +115,7 @@ with an ETag) and then receives ~0.55 s live ticks over `/ws/state`
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/topology?server_id=` | Stations and full track geometry |
+| GET | `/api/topology?server_id=` | Stations, full track geometry and zone summaries |
 | GET | `/api/servers` | Available networks |
 | POST | `/api/server/select` | Switch the active network |
 | POST | `/api/run`, `/api/speed`, `/api/optimizer`, `/api/reset` | Simulation controls |
