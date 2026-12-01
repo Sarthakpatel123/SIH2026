@@ -10,7 +10,10 @@ export default function TrackDetail({ edge, topo, live, act, pick }) {
   // Expected time in minutes, or "" when nobody knows how long it will take.
   const [duration, setDuration] = useState("");
   const liveEdge = (live?.edges_live || []).find((e) => e.id === edge.id);
-  const incident = (live?.disasters || []).find((d) => d.active && d.edge_id === edge.id);
+  const incident = (live?.disasters || []).find((d) => d.active && d.edge_id === edge.id && !d.shadow_of);
+  // Closed only because it runs on the same track as a closed section.
+  const sharedWith = !incident && (live?.disasters || []).find((d) => d.active && d.edge_id === edge.id && d.shadow_of);
+  const sharedEdge = sharedWith ? topo.edgeById.get(sharedWith.shadow_of) : null;
   const trains = live?.trains || [];
   const occupants = (liveEdge?.occupied_by || []).map((id) => trains.find((t) => t.id === id)).filter(Boolean);
   const LINES = ["Single line", "Single line", "Double line", "Triple line", "Quadruple line"];
@@ -22,7 +25,10 @@ export default function TrackDetail({ edge, topo, live, act, pick }) {
   const minutes = duration === "" ? null : Number(duration);
 
   let status = "Clear for traffic.";
-  if (incident && restricted) {
+  if (sharedWith) {
+    status = `Closed with ${sharedEdge ? edgeName(topo, sharedEdge) : "a closed section"}: it runs on the same track `
+      + "there, so no train may use it until that section reopens.";
+  } else if (incident && restricted) {
     status = `${incidentLabel(incident)}, ${incidentTiming(incident, now)}. Trains keep running, more slowly, until you lift it.`;
   } else if (incident) {
     const what = incident.incident_type === "flood" ? "Flooded" : "Track failure";
@@ -44,7 +50,7 @@ export default function TrackDetail({ edge, topo, live, act, pick }) {
         <p className="muted">{kind}, {fmtKm(edge.length)}</p>
       </header>
 
-      <p className={`status-line ${!incident ? "is-clear" : restricted ? "is-caution" : "is-danger"}`}>{status}</p>
+      <p className={`status-line ${sharedWith ? "is-danger" : !incident ? "is-clear" : restricted ? "is-caution" : "is-danger"}`}>{status}</p>
 
       <dl className="facts">
         <dt>Trains on it</dt>
@@ -87,7 +93,13 @@ export default function TrackDetail({ edge, topo, live, act, pick }) {
       </dl>
 
       <h3>Close or restrict this section</h3>
-      {incident ? (
+      {sharedWith ? (
+        <div className="actions">
+          <button type="button" className="btn" onClick={() => pick({ type: "edge", id: sharedWith.shadow_of })}>
+            Go to the closed section
+          </button>
+        </div>
+      ) : incident ? (
         <div className="actions">
           <button type="button" className="btn btn-clear"
             onClick={() => act(() => api.trackControl(edge.id, "clear"),

@@ -153,6 +153,13 @@ Open <http://localhost:5173>. Vite proxies `/api` and `/ws` to port 8000.
 - A train already on a section that floods or fails **stops where it is** and
   waits there until the section reopens. It never jumps back to the station
   behind it.
+- **Shared track.** In the map data some sections run over the same rails as
+  others: lines sharing the approach to a big station, or through sections
+  that skip a station. Closing a section also closes every section drawn on
+  the same rails for 250 m or more, so no train runs over the closed track;
+  they reopen with it. Only the section you closed is drawn and listed as
+  closed; the others say which closed section they share track with. A train
+  already past the shared stretch runs on.
 - **Disruption areas.** Storms, floods and landslides often put several
   sections out of use at once. Each region has stretches where this can
   happen, listed on its page: Mumbai's Central line (Dadar - Thane), Western

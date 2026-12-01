@@ -16,7 +16,8 @@ export default function DisruptionAreas({ areas, topo, live, act, focusOn }) {
     if (openRef.current) focusOn({ type: "disruption", id: null });
   }, [focusOn]);
   if (!areas.length) return null;
-  const closedIn = (a) => (live?.disasters || []).filter((d) => d.active && a.edges.includes(d.edge_id)).length;
+  const closedIn = (a) => (live?.disasters || [])
+    .filter((d) => d.active && !d.shadow_of && a.edges.includes(d.edge_id)).length;
   const set = (key) => (e) => {
     const v = e.target.value;
     setForm((f) => ({ ...f, [key]: key === "count" ? Number(v) : v }));

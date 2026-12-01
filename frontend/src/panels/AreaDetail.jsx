@@ -60,7 +60,7 @@ function ZoneLinks({ codes, pick }) {
 function DemoStatus({ demo, live }) {
   const pending = (live?.scheduled || []).length > 0;
   const ids = new Set(demo.edge_ids || [demo.edge_id]);
-  const open = (live?.disasters || []).filter((d) => d.active && ids.has(d.edge_id)).length;
+  const open = (live?.disasters || []).filter((d) => d.active && !d.shadow_of && ids.has(d.edge_id)).length;
   const mins = Math.max(0, Math.round(demo.incident_at - (live?.sim_time || 0)));
   let text;
   if (pending) text = `At ${fmtClock(demo.incident_at)}, in ${mins} min: ${demo.incident}.`;
@@ -79,7 +79,7 @@ export default function AreaDetail({ type, area, topo, live, pick, focusOn, act 
   const label = isRegion ? area.name : area.code;
   const { now, due } = useMemo(() => areaTrains(live, topo, ref), [live, topo, ref]);
   const incidents = (live?.disasters || []).filter((d) => {
-    const e = d.active && topo.edgeById.get(d.edge_id);
+    const e = d.active && !d.shadow_of && topo.edgeById.get(d.edge_id);
     return e && edgeTouchesArea(topo, e, ref);
   });
   const blocked = new Set(incidents.map((d) => d.edge_id));

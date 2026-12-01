@@ -8,7 +8,7 @@ const LEVEL = { critical: "danger", emergency: "relief", warning: "caution", rer
 export default function Overview({ topo, meta, live, pick, act, focusOn }) {
   const c = live?.counts || {};
   const routing = live?.routing || {};
-  const incidents = (live?.disasters || []).filter((d) => d.active);
+  const incidents = (live?.disasters || []).filter((d) => d.active && !d.shadow_of);
   const events = [...(live?.events || [])].reverse();
   const demoEdge = topo?.edgeById.get(meta?.default_disaster_edge);
   const demoBlocked = demoEdge && incidents.some((d) => d.edge_id === demoEdge.id);

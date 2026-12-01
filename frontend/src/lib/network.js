@@ -189,6 +189,61 @@ export function trainCoords(train, topo) {
   return pointAlong(topo.lines[i], topo.cumulative(i), frac);
 }
 
+/** Distance to each station along a route (km, as section lengths), cached
+ *  per route array: a changed route arrives as a new array. */
+const routeLegCache = new WeakMap();
+function routeLegs(route, topo) {
+  let legs = routeLegCache.get(route);
+  if (!legs || legs.topo !== topo) {
+    const cum = [0];
+    const edges = [];
+    for (let k = 0; k + 1 < route.length; k++) {
+      const e = topo.edgeBetween(route[k], route[k + 1]) || null;
+      edges.push(e);
+      cum.push(cum[k] + Math.max(0.01, (e && e.length) || 0));
+    }
+    legs = { cum, edges, topo };
+    routeLegCache.set(route, legs);
+  }
+  return legs;
+}
+
+/** How far along its route a train is, in km; null without a route. */
+export function routeKm(train, topo) {
+  const route = train.route || [];
+  if (route.length < 2) return null;
+  const idx = Math.min(Math.max(0, train.route_idx || 0), route.length - 1);
+  const { cum } = routeLegs(route, topo);
+  if (!onSection(train)) return cum[idx];
+  return cum[idx] + (cum[idx + 1] - cum[idx]) * Math.min(1, Math.max(0, train.progress));
+}
+
+/** The point km along a route, on the real track geometry (as trainCoords). */
+export function pointOnRoute(route, km, topo) {
+  if (!route || route.length < 2) return null;
+  const { cum, edges } = routeLegs(route, topo);
+  let lo = 0;
+  let hi = cum.length - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (cum[mid] <= km) lo = mid;
+    else hi = mid;
+  }
+  const k = Math.min(lo, edges.length - 1);
+  const span = cum[k + 1] - cum[k];
+  const frac = span > 0 ? Math.min(1, Math.max(0, (km - cum[k]) / span)) : 0;
+  const a = route[k];
+  const e = edges[k];
+  if (!e) {
+    const pa = topo.coords.get(a);
+    const pb = topo.coords.get(route[k + 1]);
+    if (!pa || !pb) return pa || pb || null;
+    return [pa[0] + (pb[0] - pa[0]) * frac, pa[1] + (pb[1] - pa[1]) * frac];
+  }
+  const i = topo.edgeIndex.get(e.id);
+  return pointAlong(topo.lines[i], topo.cumulative(i), e.from_id === a ? frac : 1 - frac);
+}
+
 /** Edges a train still has to run over, in order. */
 export function remainingRouteEdges(train, topo) {
   const route = train.route || [];

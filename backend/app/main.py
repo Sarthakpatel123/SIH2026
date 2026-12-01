@@ -317,6 +317,7 @@ def _state_dynamic_payload(eng, full: bool = True, broadcast: bool = False) -> d
     completed_count = sum(t.completed_arrivals for t in eng.trains if t.type != "emergency")
     on_time_count = sum(t.on_time_arrivals for t in eng.trains if t.type != "emergency")
     punctuality = round((on_time_count / completed_count) * 100, 1) if completed_count else None
+    own_closures = {d["edge_id"] for d in eng.disasters if d.get("active") and not d.get("shadow_of")}
     routing = dict(eng.routing_stats)
     routing["blocked_tracks"] = len(eng.disasters)
     routing["affected_trains"] = eng._affected_train_ids()
@@ -349,8 +350,11 @@ def _state_dynamic_payload(eng, full: bool = True, broadcast: bool = False) -> d
         },
         "platform_occupancy": {sid: sorted(ids) for sid, ids in eng.platform_occupancy.items() if ids},
         "events": eng.events[-40:],
+        # "shared": closed only because it runs on the same track as a closed
+        # section (that section is the one drawn closed).
         "edges_live": [{"id": e.id, "blocked": e.blocked, "incident_type": e.incident_type, "caution": e.caution,
-                        "occupied_by": e.occupied_by, "freight_load": e.freight_load}
+                        "occupied_by": e.occupied_by, "freight_load": e.freight_load,
+                        **({"shared": True} if e.blocked and e.id not in own_closures else {})}
                        for e in eng.edges if e.blocked or e.caution or e.occupied_by or e.freight_load],
         # Demo running, if any, and its incident still to come.
         "demo": eng.demo,

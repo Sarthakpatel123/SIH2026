@@ -4,6 +4,7 @@ import { buildMapStyle } from "../lib/mapStyle";
 import { PALETTE } from "../lib/palette";
 import {
   trainCoords, routeEdges, routeShape, routePoints, boundsOfEdges, edgeMidpoint, edgeName, trainTypeLabel, incidentLabel,
+  routeKm, pointOnRoute,
 } from "../lib/network";
 import { isInArea } from "../lib/zones";
 
@@ -19,6 +20,7 @@ const FONT_REGULAR = ["Noto Sans Regular"];
 const EMPTY = { type: "FeatureCollection", features: [] };
 const CLICKABLE = ["trains", "stations-4", "stations-3", "stations-2", "stations-1", "rail-hit"];
 const TWEEN_MS = 520;
+const EASE_KM = 0.15; // a train eases between a station's dot and the rails over this distance
 
 const prefersReducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
@@ -236,6 +238,13 @@ function routeData(train, topo) {
   return [lines, stops];
 }
 
+// Do two routes start with the same n stations?
+function samePrefix(a, b, n) {
+  if (!a || !b || a.length < n || b.length < n) return false;
+  for (let i = 0; i < n; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
 function shortLabel(t) {
   const sid = t.service_id || t.id;
   const m = /^(\d{5})\b/.exec(sid);
@@ -250,7 +259,7 @@ export default function RailMap({ topo, live, selection, onSelect, theme, showRe
   props.current = { topo, live, selection, onSelect, theme, showRepairs, area: parseArea(area) };
   const st = useRef({
     edgeStates: new Map(), routeEdges: new Set(), selectedEdge: null, incidents: new Map(), areaId: null,
-    from: new Map(), to: new Map(), info: new Map(), shown: new Map(), t0: 0, raf: 0, fittedFor: null, theme,
+    moves: new Map(), info: new Map(), shown: new Map(), t0: 0, raf: 0, fittedFor: null, theme,
   });
 
   // ---- sync helpers (read the latest props through the ref) -------------------
@@ -279,7 +288,12 @@ export default function RailMap({ topo, live, selection, onSelect, theme, showRe
     const next = new Map();
     for (const el of l?.edges_live || []) {
       const i = t.edgeIndex.get(el.id);
-      if (i !== undefined) next.set(i, { blocked: !!el.blocked, restricted: !el.blocked && el.caution > 0, occupied: (el.occupied_by || []).length > 0 });
+      if (i !== undefined) {
+        next.set(i, {
+          blocked: !!el.blocked && !el.shared, restricted: !el.blocked && el.caution > 0,
+          occupied: (el.occupied_by || []).length > 0,
+        });
+      }
     }
     for (const i of st.current.edgeStates.keys()) {
       if (!next.has(i)) map.setFeatureState({ source: "tracks", id: i }, { blocked: false, restricted: false, occupied: false });
@@ -293,7 +307,7 @@ export default function RailMap({ topo, live, selection, onSelect, theme, showRe
     const active = new Map();
     for (const d of l?.disasters || []) {
       const edge = t.edgeById.get(d.edge_id);
-      if (!d.active || !edge) continue;
+      if (!d.active || d.shadow_of || !edge) continue;
       const had = active.get(edge.id);
       if (!had || weight(d) > weight(had.d)) active.set(edge.id, { edge, d });
     }
@@ -350,14 +364,24 @@ export default function RailMap({ topo, live, selection, onSelect, theme, showRe
   const drawTrains = (now) => {
     const map = mapRef.current;
     const s = st.current;
+    const t = props.current.topo;
     const k = prefersReducedMotion() ? 1 : Math.min(1, (now - s.t0) / TWEEN_MS);
     const selId = props.current.selection?.type === "train" ? props.current.selection.id : null;
     const features = [];
     const shown = new Map();
-    for (const [id, to] of s.to) {
-      const from = s.from.get(id) || to;
-      const pos = [from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k];
-      shown.set(id, pos);
+    for (const [id, m] of s.moves) {
+      // Between ticks a train moves along its route's track, round curves
+      // and through junctions, never in a straight line across open ground.
+      // A station's dot can sit a little off the rails: within EASE_KM of
+      // leaving or reaching one, the train eases between dot and track.
+      const km = m.km0 + (m.km1 - m.km0) * k;
+      const p = t && m.km1 !== m.km0 ? pointOnRoute(m.route, km, t) : null;
+      const w0 = Math.max(0, 1 - (km - m.km0) / EASE_KM);
+      const w1 = Math.max(0, 1 - (m.km1 - km) / EASE_KM);
+      const pos = p
+        ? [p[0] + m.off0[0] * w0 + m.off1[0] * w1, p[1] + m.off0[1] * w0 + m.off1[1] * w1]
+        : m.to;
+      shown.set(id, { route: m.route, km, pos });
       const info = s.info.get(id);
       features.push({
         type: "Feature",
@@ -374,22 +398,32 @@ export default function RailMap({ topo, live, selection, onSelect, theme, showRe
     const { topo: t, live: l, area: ar } = props.current;
     if (!mapRef.current || !ready.current || !t) return;
     const s = st.current;
-    const from = new Map();
-    const to = new Map();
+    const moves = new Map();
     const info = new Map();
     for (const tr of l?.trains || []) {
       if (!tr.started || tr.status === "available") continue;
       const pos = trainCoords(tr, t);
       if (!pos) continue;
-      const prev = s.shown.get(tr.id);
-      // Snap instead of gliding across the map after a reroute or reset.
-      const near = prev && Math.abs(prev[0] - pos[0]) + Math.abs(prev[1] - pos[1]) < 0.6;
-      from.set(tr.id, near ? prev : pos);
-      to.set(tr.id, pos);
+      // Glide from where the train is drawn now, forwards only, along the
+      // same track: the same route, or a new one (a diversion) that keeps
+      // the stretch up to the section it is on. Otherwise (a new working, a
+      // reset, a long jump) snap.
+      const km = routeKm(tr, t);
+      const was = s.shown.get(tr.id);
+      const sameTrack = was && (was.route === tr.route || samePrefix(was.route, tr.route, (tr.route_idx || 0) + 2));
+      const glide = km != null && sameTrack && km > was.km + 1e-6 && km - was.km < 40;
+      let off0 = [0, 0];
+      let off1 = [0, 0];
+      if (glide) {
+        const a0 = pointOnRoute(tr.route, was.km, t);
+        const a1 = pointOnRoute(tr.route, km, t);
+        if (a0) off0 = [was.pos[0] - a0[0], was.pos[1] - a0[1]];
+        if (a1) off1 = [pos[0] - a1[0], pos[1] - a1[1]];
+      }
+      moves.set(tr.id, { route: tr.route, km0: glide ? was.km : (km ?? 0), km1: km ?? 0, to: pos, off0, off1 });
       info.set(tr.id, { type: tr.type, status: tr.status, label: shortLabel(tr), inArea: !ar || isInArea(tr, t, ar) });
     }
-    s.from = from;
-    s.to = to;
+    s.moves = moves;
     s.info = info;
     s.t0 = performance.now();
     if (!s.raf) s.raf = requestAnimationFrame(drawTrains);

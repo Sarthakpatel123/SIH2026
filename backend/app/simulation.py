@@ -96,7 +96,7 @@ TRAIN_SEED = [
     dict(id="P-103", type="passenger", route=["L","J","E","B","K"], speed=0.16, dep_tick=12),
     dict(id="F-203", type="freight", route=["C","B","K","F","J","L"], speed=0.10, dep_tick=15),
     dict(id="P-104", type="passenger", route=["D","K","B","E","J"], speed=0.16, dep_tick=18),
-    dict(id="P-105", type="passenger", route=["G","F","K","B","H"], speed=0.16, dep_tick=21),
+    dict(id="P-105", type="passenger", route=["G","F","K","B","C","H"], speed=0.16, dep_tick=21),
     dict(id="F-204", type="freight", route=["I","E","K","D","G"], speed=0.10, dep_tick=24),
     dict(id="P-106", type="passenger", route=["C","E","J","L"], speed=0.16, dep_tick=27),
 ]
@@ -422,6 +422,7 @@ class SimulationEngine:
         clone._ahead_logged = set(self._ahead_logged)
         clone._no_detour = dict(self._no_detour)
         clone._detours = {k: dict(v) for k, v in self._detours.items()}
+        clone._track_boxes = getattr(self, "_track_boxes", None)
         clone._freight_cycle = dict(self._freight_cycle)
         clone.routing_stats = copy.deepcopy(self.routing_stats)
         return clone
@@ -498,25 +499,50 @@ class SimulationEngine:
         Only the closure forecast's copies of the network (manual=False)
         reopen sections by themselves, at the time they assume."""
         expected = float(duration_min) if duration_min else None
+        clear_at = self.sim_time + max(1.0, expected) if expected else None
         edge.blocked = True
         edge.incident_type = incident_type
         self._no_detour.clear()
         self.disasters.append({
             "active": True,
             "since": self.sim_time,
-            "clear_at": self.sim_time + max(1.0, expected) if expected else None,
+            "clear_at": clear_at,
             "manual": manual,
             "edge_id": edge.id,
             "incident_type": incident_type,
             "group": group,
         })
+        # In the map data other sections can run over the same rails (lines
+        # sharing the approach to a big station, through sections that skip
+        # one). They close with it, so no train runs over the closed track.
+        also = []
+        for other, f0, f1 in self._shared_track(edge):
+            if any(d.get("active") and d.get("edge_id") == other.id and not d.get("shadow_of")
+                   for d in self.disasters):
+                continue  # closed in its own right already
+            if not other.blocked:
+                other.incident_type = incident_type
+            other.blocked = True
+            self.disasters.append({
+                "active": True, "since": self.sim_time, "clear_at": clear_at, "manual": manual,
+                "edge_id": other.id, "incident_type": incident_type, "group": group,
+                "shadow_of": edge.id, "span": [round(f0, 4), round(f1, 4)],
+            })
+            also.append(other)
         if log:
             what = "FLOOD" if incident_type == "flood" else "TRACK FAILURE"
             when = (f"expected to reopen in about {expected:.0f} min" if expected
                     else "reopening time not known, so trains heading for it take another route")
-            self._log(f"⚠ {what} — {self._edge_label(edge.id)} is BLOCKED{by}, both directions; {when}.",
+            shared = ""
+            if also:
+                names = ", ".join(self._edge_label(e.id) for e in also[:3])
+                more = f" and {len(also) - 3} more" if len(also) > 3 else ""
+                shared = f" Its track also carries {names}{more}, closed with it."
+            self._log(f"⚠ {what} — {self._edge_label(edge.id)} is BLOCKED{by}, both directions; {when}.{shared}",
                       "critical")
         self._apply_blocked_edge_safety(edge)
+        for other in also:
+            self._apply_blocked_edge_safety(other)
         self._proactive_route_audit()
         out = {"ok": True, "edge_id": edge.id, "incident_type": incident_type}
         if relief:
@@ -613,21 +639,41 @@ class SimulationEngine:
             return {"ok": True, "action": "speed_restriction", "edge_id": edge_id, "limit_kmh": limit}
         if action in {"block", "flood", "track_failure", "failure"}:
             incident_type = "flood" if action == "flood" else "track_failure"
-            if self._incident_already_active(edge_id):
+            recs = [d for d in self.disasters if d.get("active") and d.get("edge_id") == edge_id]
+            if any(not d.get("shadow_of") for d in recs):
                 return {"ok": False, "error": f"{edge_id} already has an active incident", "edge_id": edge_id}
+            # Closed so far only because it shares track with a closed section:
+            # it now closes in its own right.
+            self.disasters = [d for d in self.disasters if not any(d is r for r in recs)]
             out = self._close_section(edge, incident_type, duration_min, log=log, group=group,
                                       relief=relief, by=" by dispatcher command")
             return {**out, "action": incident_type}
         if action == "clear":
-            edge.blocked = False
+            # Its own incidents, and the closures of sections sharing its track.
+            # A closure it shares with another closed section stays.
+            gone = [d for d in self.disasters
+                    if (d.get("edge_id") == edge_id and not d.get("shadow_of")) or d.get("shadow_of") == edge_id]
+            self.disasters = [d for d in self.disasters if not any(d is g for g in gone)]
             edge.caution = 0.0
-            edge.incident_type = ""
-            self.disasters = [d for d in self.disasters if d.get("edge_id") != edge_id]
-            self._ahead_logged = {k for k in self._ahead_logged if not k.endswith(f":{edge_id}")}
+            reopened = []
+            for eid in dict.fromkeys([edge_id] + [d["edge_id"] for d in gone]):
+                e = self._edge_by_id.get(eid)
+                if e is None or any(d.get("active") and d.get("edge_id") == eid for d in self.disasters):
+                    continue
+                e.blocked = False
+                e.incident_type = "speed_restriction" if e.caution else ""
+                reopened.append(e)
+            gone_ids = {e.id for e in reopened}
+            self._ahead_logged = {k for k in self._ahead_logged if k.rsplit(":", 1)[-1] not in gone_ids}
             self._no_detour.clear()
             if log:
-                self._log(f"TRACK CLEAR — {self._edge_label(edge_id)} returned to service.", "info")
-            self._restore_booked_routes(edge)
+                if edge in reopened:
+                    self._log(f"TRACK CLEAR — {self._edge_label(edge_id)} returned to service.", "info")
+                else:
+                    self._log(f"{self._edge_label(edge_id)} stays closed: it runs on the same track as a closed "
+                              f"section.", "warning")
+            for e in reopened:
+                self._restore_booked_routes(e)
             self._enforce_blocked_sections()  # trains stopped on it run on straight away
             return {"ok": True, "action": "clear", "edge_id": edge_id}
         return {"ok": False, "error": "Unknown track action"}
@@ -733,7 +779,7 @@ class SimulationEngine:
             frm, to = tr.current_leg()
             if not frm or not to or not edge.connects(frm, to):
                 continue
-            if tr.progress > 0:
+            if tr.progress > 0 and not self._clear_of_closure(tr, edge):
                 self._force_safety_hold(tr, edge)
 
     def add_freight_order(self, origin: str, destination: str, cargo: str, quantity: float):
@@ -1533,7 +1579,7 @@ class SimulationEngine:
         closures = False
         for d in due:
             d["overdue"] = True
-            if d.get("incident_type") != "speed_restriction":
+            if d.get("incident_type") != "speed_restriction" and not d.get("shadow_of"):
                 closures = True
                 self._log(f"OVERDUE — {self._edge_label(d['edge_id'])} was expected to reopen by "
                           f"{fmt_clock(d['clear_at'])}; its reopening time is no longer known, so trains "
@@ -1571,14 +1617,106 @@ class SimulationEngine:
 
     # ---------------- core tick ----------------
     def _blocked_edge_for_train(self, tr):
-        """The closed section the train is on or about to enter, or None."""
+        """The closed section the train is on or about to enter, or None. On a
+        section closed only because it shares track with a closed one, a train
+        already past the shared stretch is clear of it (_clear_of_closure)."""
         frm, to = tr.current_leg()
         if not frm or not to:
             return None
         edge = self._find_edge(frm, to)
-        if edge is not None and edge.blocked:
+        if edge is not None and edge.blocked and not (tr.progress > 0 and self._clear_of_closure(tr, edge)):
             return edge
         return None
+
+    def _clear_of_closure(self, tr: Train, edge: Edge) -> bool:
+        """A train on a section closed only because it shares a stretch of
+        track with a closed section, and already past that stretch: it runs on."""
+        recs = [d for d in self.disasters if d.get("active") and d.get("edge_id") == edge.id]
+        if not recs or any(not d.get("shadow_of") for d in recs):
+            return False
+        f0 = min(d["span"][0] for d in recs)
+        f1 = max(d["span"][1] for d in recs)
+        if tr.route[tr.route_idx] == edge.from_id:  # running from_id -> to_id
+            return tr.progress > f1 + 0.02
+        return 1.0 - tr.progress < f0 - 0.02
+
+    # ---------------- sections drawn on the same rails ----------------
+    SHARED_TRACK_M = 15.0       # drawn this close together, two sections run on the same rails
+    SHARED_TRACK_MIN_KM = 0.25  # ... over at least this long a stretch
+
+    def _line_of(self, e: Edge) -> List[List[float]]:
+        if e.geometry and len(e.geometry) >= 2:
+            return e.geometry
+        a, b = self._station_by_id.get(e.from_id), self._station_by_id.get(e.to_id)
+        return [[a.lng, a.lat], [b.lng, b.lat]] if a and b else []
+
+    def _track_box_index(self) -> Dict[str, tuple]:
+        """Bounding box of every section's drawn track, built once."""
+        boxes = getattr(self, "_track_boxes", None)
+        if boxes is None:
+            boxes = {}
+            for e in self.edges:
+                line = self._line_of(e)
+                if line:
+                    xs = [p[0] for p in line]
+                    ys = [p[1] for p in line]
+                    boxes[e.id] = (min(xs), min(ys), max(xs), max(ys))
+            self._track_boxes = boxes
+        return boxes
+
+    @staticmethod
+    def _track_samples(line, step_km: float, lng0: float, lat0: float, kx: float, ky: float):
+        """Points every step_km along a polyline, in km from (lng0, lat0),
+        with the fraction of the line's length each lies at."""
+        pts = [((p[0] - lng0) * kx, (p[1] - lat0) * ky) for p in line]
+        segs = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts, pts[1:])]
+        total = sum(segs) or 1e-9
+        out = [(pts[0][0], pts[0][1], 0.0)]
+        run = 0.0
+        for (a, b), seg in zip(zip(pts, pts[1:]), segs):
+            n = max(1, int(seg / step_km))
+            for k in range(1, n + 1):
+                t = k / n
+                out.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, (run + seg * t) / total))
+            run += seg
+        return out
+
+    def _shared_track(self, edge: Edge) -> List[tuple]:
+        """Other sections drawn on the same rails as `edge` for at least
+        SHARED_TRACK_MIN_KM, as (section, f0, f1): the shared stretch as
+        fractions along that section from its from_id end. National network
+        only; the demo networks are drawn schematically."""
+        if not self._geo:
+            return []
+        boxes = self._track_box_index()
+        line = self._line_of(edge)
+        if len(line) < 2 or edge.id not in boxes:
+            return []
+        x0, y0, x1, y1 = boxes[edge.id]
+        pad = 0.0005  # degrees, about 50 m
+        lat0 = (y0 + y1) / 2
+        kx, ky = 111.32 * math.cos(math.radians(lat0)), 110.57
+        cell = 0.03  # km
+        grid: Dict[tuple, list] = {}
+        for px, py, _ in self._track_samples(line, 0.01, x0, lat0, kx, ky):
+            grid.setdefault((int(px // cell), int(py // cell)), []).append((px, py))
+        tol = self.SHARED_TRACK_M / 1000.0
+        out = []
+        for other in self.edges:
+            if other is edge:
+                continue
+            b = boxes.get(other.id)
+            if b is None or b[2] < x0 - pad or b[0] > x1 + pad or b[3] < y0 - pad or b[1] > y1 + pad:
+                continue
+            hits = []
+            for px, py, frac in self._track_samples(self._line_of(other), 0.025, x0, lat0, kx, ky):
+                cx, cy = int(px // cell), int(py // cell)
+                if any((qx - px) ** 2 + (qy - py) ** 2 <= tol * tol
+                       for dx in (-1, 0, 1) for dy in (-1, 0, 1) for qx, qy in grid.get((cx + dx, cy + dy), ())):
+                    hits.append(frac)
+            if len(hits) * 0.025 >= self.SHARED_TRACK_MIN_KM:
+                out.append((other, min(hits), max(hits)))
+        return out
 
     def _first_blocked_ahead(self, tr):
         """(index, edge) of the first blocked section still on the train's
@@ -1593,10 +1731,15 @@ class SimulationEngine:
         if not blocked:
             return None
         route, n = tr.route, len(tr.route)
+        start = tr.route_idx
+        if tr.progress > 0 and start + 1 < n:
+            cur = self._find_edge(route[start], route[start + 1])
+            if cur is not None and cur.blocked and self._clear_of_closure(tr, cur):
+                start += 1  # past the shared stretch of the section it is on
         first = None
         for e in blocked:
             for a, b in ((e.from_id, e.to_id), (e.to_id, e.from_id)):
-                i = tr.route_idx
+                i = start
                 while True:
                     try:
                         i = route.index(a, i, n - 1)
@@ -2211,7 +2354,7 @@ class SimulationEngine:
         """The route names two stations with no track between them, normally a
         data error: recalculate a real route to the same destination, or hold
         the train for the dispatcher if there is none."""
-        if not tr.manual_route and not tr.manual_hold:
+        if not tr.manual_route:
             alt = find_alt_path(self.edges, frm, tr.route[-1], avoid_edge_id="__none__", avoid_blocked=True,
                                 avoid_freight_only=(tr.type not in ("freight", "emergency")))
             if alt and len(alt) > 1:
@@ -2222,13 +2365,21 @@ class SimulationEngine:
                     f"working timetable; recalculated via {self._route_text(alt)}.",
                     "reroute",
                 )
+                if tr.manual_hold:
+                    tr.status = "held"  # the dispatcher's hold still stands
                 return
+        if tr.manual_hold:
+            tr.status = "held"
+            return
         self._set_waiting(tr, "invalid_route", dt)
-        self._log(
-            f"ROUTE FAULT — {tr.service_id}: no track exists between {self._station_name(frm)} and "
-            f"{self._station_name(to)}, and no alternative path was found. Held for dispatcher correction.",
-            "critical",
-        )
+        key = f"{tr.id}:fault:{frm}>{to}"
+        if key not in self._safety_logged:  # once, not every half minute
+            self._safety_logged.add(key)
+            self._log(
+                f"ROUTE FAULT — {tr.service_id}: no track exists between {self._station_name(frm)} and "
+                f"{self._station_name(to)}, and no alternative path was found. Held for dispatcher correction.",
+                "critical",
+            )
 
     # ---------------- signalling ----------------
     def _direction_of(self, tr: Train, edge: Edge) -> bool:

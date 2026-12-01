@@ -117,7 +117,7 @@ SECTOR_ALPHA_TRAIN_SEED = [
     dict(id="P-103", type="passenger", route=["L","J","E","B","K"], speed=0.16, dep_tick=12),
     dict(id="F-203", type="freight", route=["C","B","K","F","J","L"], speed=0.10, dep_tick=15),
     dict(id="P-104", type="passenger", route=["D","K","B","E","J"], speed=0.16, dep_tick=18),
-    dict(id="P-105", type="passenger", route=["G","F","K","B","H"], speed=0.16, dep_tick=21),
+    dict(id="P-105", type="passenger", route=["G","F","K","B","C","H"], speed=0.16, dep_tick=21),
     dict(id="F-204", type="freight", route=["I","E","K","D","G"], speed=0.10, dep_tick=24),
     dict(id="P-106", type="passenger", route=["C","E","J","L"], speed=0.16, dep_tick=27),
     dict(id="F-205", type="freight", route=["A","L","J"], speed=0.10, dep_tick=30),
