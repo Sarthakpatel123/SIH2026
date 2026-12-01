@@ -1,10 +1,11 @@
 import { api } from "../api";
-import ReliefNote from "../components/ReliefNote";
-import { closedMessage, edgeName, fmtClock, fmtDuration, fmtNum, incidentLabel } from "../lib/network";
+import DisruptionAreas from "../components/DisruptionAreas";
+import IncidentList from "../components/IncidentList";
+import { closedMessage, edgeName, fmtClock, fmtDuration, fmtNum } from "../lib/network";
 
 const LEVEL = { critical: "danger", emergency: "relief", warning: "caution", reroute: "route", precedence: "route", arrive: "clear" };
 
-export default function Overview({ topo, meta, live, pick, act }) {
+export default function Overview({ topo, meta, live, pick, act, focusOn }) {
   const c = live?.counts || {};
   const routing = live?.routing || {};
   const incidents = (live?.disasters || []).filter((d) => d.active);
@@ -42,41 +43,34 @@ export default function Overview({ topo, meta, live, pick, act }) {
       <section className="block">
         <h3>Incidents</h3>
         {incidents.length === 0 ? (
-          <p className="muted">No sections are blocked. Select a section on the map to flood it or fail it.</p>
+          <p className="muted">
+            No sections are closed. Select a section on the map to flood it or fail it, all its lines or one;
+            it stays closed until you reopen it.
+          </p>
         ) : (
-          <ul className="incident-list">
-            {incidents.map((d) => {
-              const edge = topo?.edgeById.get(d.edge_id);
-              return (
-                <li key={d.edge_id}>
-                  <span className="incident-kind">{incidentLabel(d)}</span>
-                  <button type="button" className="link-btn" onClick={() => pick({ type: "edge", id: d.edge_id })}>
-                    {edge ? edgeName(topo, edge) : d.edge_id}
-                  </button>
-                  <span className="muted">{d.incident_type === "speed_restriction" ? "until" : "reopens at"} {fmtClock(d.clear_at)}</span>
-                  <button type="button" className="btn btn-small" onClick={() => act(() => api.trackControl(d.edge_id, "clear"), d.incident_type === "speed_restriction" ? "Speed limit lifted." : "Section reopened.")}>
-                    {d.incident_type === "speed_restriction" ? "Lift" : "Reopen"}
-                  </button>
-                  <ReliefNote incident={d} trains={live?.trains} topo={topo} pick={pick} />
-                </li>
-              );
-            })}
-          </ul>
+          <IncidentList incidents={incidents} topo={topo} live={live} pick={pick} act={act} />
         )}
         {demoEdge && !demoBlocked && (
           <button
             type="button"
             className="btn btn-danger"
             onClick={() => act(() => api.trackControl(demoEdge.id, meta.default_disaster_type === "track_failure" ? "track_failure" : "flood", 42),
-              closedMessage(topo, `Flooded ${edgeName(topo, demoEdge)} for 42 minutes.`))}
+              closedMessage(topo, `Flooded ${edgeName(topo, demoEdge)} until you reopen it.`))}
           >
-            Flood {edgeName(topo, demoEdge)} for 42 min
+            Flood {edgeName(topo, demoEdge)}
           </button>
         )}
         {routing.affected_trains?.length > 0 && (
-          <p className="muted">{routing.affected_trains.length} train{routing.affected_trains.length > 1 ? "s are" : " is"} on a blocked section.</p>
+          <p className="muted">
+            {routing.affected_trains.length} train{routing.affected_trains.length > 1 ? "s are" : " is"} stopped on a
+            closed section or a failed line, or waiting at one.
+          </p>
         )}
       </section>
+
+      {topo?.areas?.length > 0 && !topo.regions?.length && (
+        <DisruptionAreas areas={topo.areas} topo={topo} live={live} act={act} focusOn={focusOn} />
+      )}
 
       <section className="block">
         <h3>Routing</h3>

@@ -49,6 +49,7 @@ class Edge:
     vmax: float = 0.0           # line speed limit, km/h (0 = none: the demo networks)
     caution: float = 0.0        # temporary speed restriction, km/h (0 = none)
     auto_signal: bool = False   # automatic block signalling: trains follow each other a block apart
+    closed_toward: str = ""     # one line out of use (not the whole section): the station that line leads to
 
     def to_dict(self):
         return asdict(self)
@@ -113,6 +114,8 @@ class Train:
     mission_edge: str = ""  # relief trains: the closed section they were sent to
     relief_working: bool = False  # relief trains: at the site, working until the section reopens
     giving_way_to: str = ""  # service a train waits at a station for, to let it pass or cross first
+    wrong_line: bool = False  # on the other direction's line of its section (single-line working)
+    failed_line: str = ""     # the section whose line failed under it: stopped there until that line is restored
     priority: int = field(init=False)  # 6 relief ... 1 freight; on the national network set by class
 
     _PRIORITY = {"emergency": 6, "passenger": 3, "freight": 1}  # demo networks, which have no classes

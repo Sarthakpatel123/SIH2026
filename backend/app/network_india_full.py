@@ -22,7 +22,7 @@ from pathlib import Path
 
 from .models import Station, Edge
 from .region_timetables import CARGO as REGION_CARGO, TIMETABLES as REGION_TIMETABLES
-from .regions import MIN_TRACKS, assign_regions, region_summaries
+from .regions import DISRUPTION_AREAS, MIN_TRACKS, assign_regions, region_summaries
 from .zones import assign_zones, zone_summaries
 
 logger = logging.getLogger(__name__)
@@ -154,9 +154,18 @@ def _raise_track_counts():
 
 
 REGION_LINES = {}
+# Disruption areas inside the regions, as station paths along their lines.
+INDIA_FULL_AREAS = []
 if INDIA_FULL_EDGES:
     logger.info("Main lines: %d sections given their real number of tracks.", _raise_track_counts())
     REGION_LINES = assign_regions(INDIA_FULL_STATIONS, route_via, _by_ref)
+    for _region, _areas in DISRUPTION_AREAS.items():
+        for _area_id, _name, _via in _areas:
+            _path = route_via(_via)
+            if _path and len(_path) >= 3:
+                INDIA_FULL_AREAS.append({"id": _area_id, "name": _name, "region": _region, "stations": _path})
+            else:
+                logger.info("Disruption area %s not found on the graph.", _area_id)
 
 
 # (service, type, station codes to run through, km per simulated minute, departure tick)

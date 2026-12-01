@@ -142,7 +142,7 @@ def what_if_compare(engine, edge_id: Optional[str] = None, block_duration_min: f
         off once at the end."""
         fork = forks[(optimization_on, closed)]
         if closed:
-            fork.trigger_disaster(edge_id=edge_id, duration_min=block_duration_min, silent=True)
+            fork.trigger_disaster(edge_id=edge_id, duration_min=block_duration_min, silent=True, auto_clear=True)
         ticks = max(1, round(horizon_min / (fork.delta_min_per_tick * fork.speed_mult)))
         added = 0.0
         for _ in range(ticks):

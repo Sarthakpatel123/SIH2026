@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 import { api } from "../api";
 import { TrainRow } from "./Fleet";
-import ReliefNote from "../components/ReliefNote";
+import DisruptionAreas from "../components/DisruptionAreas";
+import IncidentList from "../components/IncidentList";
 import {
-  closedMessage, edgeName, fmtClock, fmtDuration, fmtKm, fmtNum, stationName, zoneName, incidentLabel,
+  closedMessage, edgeName, fmtClock, fmtDuration, fmtKm, fmtNum, stationName, zoneName,
 } from "../lib/network";
 import { areaTrains, busiestSection, edgeTouchesArea } from "../lib/zones";
 
@@ -55,16 +56,20 @@ function ZoneLinks({ codes, pick }) {
   );
 }
 
-/** Where a running demo stands: its incident still to come, under way, or over. */
+/** Where a running demo stands: its incident still to come, under way (until
+ *  the presenter reopens it), or over. */
 function DemoStatus({ demo, live }) {
   const pending = (live?.scheduled || []).length > 0;
-  const active = (live?.disasters || []).some((d) => d.active && d.edge_id === demo.edge_id);
+  const ids = new Set(demo.edge_ids || [demo.edge_id]);
+  const open = (live?.disasters || []).filter((d) => d.active && ids.has(d.edge_id)).length;
   const mins = Math.max(0, Math.round(demo.incident_at - (live?.sim_time || 0)));
   let text;
   if (pending) text = `At ${fmtClock(demo.incident_at)}, in ${mins} min: ${demo.incident}.`;
-  else if (active) text = `Since ${fmtClock(demo.incident_at)}: ${demo.incident}.`;
-  else text = `The incident is over; trains are recovering. ${demo.incident} at ${fmtClock(demo.incident_at)}.`;
-  return <p className={`demo-status ${active ? "is-danger" : pending ? "is-caution" : ""}`} aria-live="polite">{text}</p>;
+  else if (open) {
+    text = `Since ${fmtClock(demo.incident_at)}: ${demo.incident}. ${open} section${open > 1 ? "s" : ""} still out of use; `
+      + "reopen them below when you want trains to recover.";
+  } else text = `The incident is over; trains are recovering. ${demo.incident} at ${fmtClock(demo.incident_at)}.`;
+  return <p className={`demo-status ${open ? "is-danger" : pending ? "is-caution" : ""}`} aria-live="polite">{text}</p>;
 }
 
 /** The page for a railway zone ({ type: "zone" }) or a simulation region ({ type: "region" }). */
@@ -195,26 +200,7 @@ export default function AreaDetail({ type, area, topo, live, pick, focusOn, act 
           </p>
         )}
 
-        {incidents.length > 0 && (
-          <ul className="incident-list">
-            {incidents.map((d) => {
-              const edge = topo.edgeById.get(d.edge_id);
-              return (
-                <li key={d.edge_id}>
-                  <span className="incident-kind">{incidentLabel(d)}</span>
-                  <button type="button" className="link-btn" onClick={() => pick({ type: "edge", id: d.edge_id })}>
-                    {edgeName(topo, edge)}
-                  </button>
-                  <span className="muted">{d.incident_type === "speed_restriction" ? "until" : "reopens at"} {fmtClock(d.clear_at)}</span>
-                  <button type="button" className="btn btn-small" onClick={() => act(() => api.trackControl(d.edge_id, "clear"), d.incident_type === "speed_restriction" ? "Speed limit lifted." : "Section reopened.")}>
-                    {d.incident_type === "speed_restriction" ? "Lift" : "Reopen"}
-                  </button>
-                  <ReliefNote incident={d} trains={live?.trains} topo={topo} pick={pick} />
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        <IncidentList incidents={incidents} topo={topo} live={live} pick={pick} act={act} />
 
         <div className="actions">
           <button type="button" className="btn btn-quiet" onClick={() => focusOn(ref)}>Show {isRegion ? "region" : "zone"} on map</button>
@@ -224,7 +210,7 @@ export default function AreaDetail({ type, area, topo, live, pick, focusOn, act 
               className="btn btn-danger"
               onClick={() => {
                 act(() => api.trackControl(busiest.edge.id, "flood", FLOOD_MIN),
-                  closedMessage(topo, `Flooded ${busiestName} for ${FLOOD_MIN} minutes.`));
+                  closedMessage(topo, `Flooded ${busiestName} until you reopen it.`));
                 focusOn({ type: "edge", id: busiest.edge.id });
               }}
             >
@@ -238,6 +224,11 @@ export default function AreaDetail({ type, area, topo, live, pick, focusOn, act 
           </p>
         )}
       </section>
+
+      {isRegion && (
+        <DisruptionAreas areas={(topo.areas || []).filter((a) => a.region === area.code)} topo={topo} live={live}
+          act={act} focusOn={focusOn} />
+      )}
 
       <div className="tabs subtabs" role="tablist" aria-label={`${label} lists`}>
         <button type="button" role="tab" className="tab" aria-selected={view === "trains"} onClick={() => setView("trains")}>

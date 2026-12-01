@@ -25,8 +25,16 @@ export const api = {
   setSpeed: (mult) => post("/api/speed", { mult }),
   setOptimizer: (on) => post("/api/optimizer", { on }),
   reset: () => post("/api/reset"),
-  trackControl: (edge_id, action, duration_min = 42, limit_kmh = null) =>
-    post("/api/track/control", { edge_id, action, duration_min, ...(limit_kmh ? { limit_kmh } : {}) }),
+  // toward: close only the line leading to that station (double and multiple lines).
+  trackControl: (edge_id, action, duration_min = 42, limit_kmh = null, toward = null) =>
+    post("/api/track/control", {
+      edge_id, action, duration_min, ...(limit_kmh ? { limit_kmh } : {}), ...(toward ? { toward } : {}),
+    }),
+  // Several sections of a disruption area at once: pattern "continuous" or "scattered";
+  // lines "both", "forward" (towards the area's last station) or "backward".
+  disruptArea: (area_id, pattern, count, action, duration_min, lines) =>
+    post("/api/area/disrupt", { area_id, pattern, count, action, duration_min, lines }),
+  clearArea: (area_id) => post("/api/area/clear", { area_id }),
   startDemo: (area_type, area_id) => post("/api/demo", { area_type, area_id }),
   holdTrain: (train_id, hold) => post("/api/hold", { train_id, hold }),
   changeRoute: (train_id, destination, via = []) => post("/api/route", { train_id, destination, via }),

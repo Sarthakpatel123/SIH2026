@@ -42,6 +42,63 @@ function plateImage() {
   };
 }
 
+// Chevron pointing along a line, for the direction a failed line leads:
+// white on a red outline, so it reads on top of the red dashes.
+function chevronImage(color, halo) {
+  const r = 2, w = 12, h = 12;
+  const canvas = document.createElement("canvas");
+  canvas.width = w * r;
+  canvas.height = h * r;
+  const g = canvas.getContext("2d");
+  g.scale(r, r);
+  g.lineCap = "round";
+  g.lineJoin = "round";
+  const path = () => { g.beginPath(); g.moveTo(4, 2.5); g.lineTo(8, 6); g.lineTo(4, 9.5); };
+  g.strokeStyle = halo;
+  g.lineWidth = 4.6;
+  path();
+  g.stroke();
+  g.strokeStyle = color;
+  g.lineWidth = 2;
+  path();
+  g.stroke();
+  return { image: g.getImageData(0, 0, w * r, h * r), options: { pixelRatio: r } };
+}
+
+// Sections with one line out of use. Each geometry is turned to run towards
+// the station the failed line leads to; with left-hand running that line is
+// then always on the left, so one offset and one chevron direction fit all.
+function onelineData(topo, live) {
+  const features = [];
+  for (const el of live?.edges_live || []) {
+    if (!el.closed_toward || el.blocked) continue;
+    const i = topo.edgeIndex.get(el.id);
+    const edge = topo.edgeById.get(el.id);
+    if (i === undefined || !edge) continue;
+    const line = topo.lines[i];
+    features.push({
+      type: "Feature",
+      properties: { id: el.id },
+      geometry: { type: "LineString", coordinates: el.closed_toward === edge.from_id ? [...line].reverse() : line },
+    });
+  }
+  return { type: "FeatureCollection", features };
+}
+
+// The sections of a disruption area, drawn as a band under the rails.
+function areaData(topo, areaId) {
+  const a = areaId && topo?.areaById?.get(areaId);
+  if (!a) return EMPTY;
+  return {
+    type: "FeatureCollection",
+    features: a.edges.filter((id) => topo.edgeIndex.has(id)).map((id) => ({
+      type: "Feature",
+      properties: { id },
+      geometry: { type: "LineString", coordinates: topo.lines[topo.edgeIndex.get(id)] },
+    })),
+  };
+}
+
 function tracksData(topo) {
   return {
     type: "FeatureCollection",
@@ -80,6 +137,10 @@ function installLayers(map, theme) {
     const { image, options } = plateImage();
     map.addImage("plate", image, options);
   }
+  if (!map.hasImage("chevron")) {
+    const { image, options } = chevronImage("#FFFFFF", p.blocked);
+    map.addImage("chevron", image, options);
+  }
   map.addSource("tracks", {
     type: "geojson",
     data: EMPTY,
@@ -91,9 +152,14 @@ function installLayers(map, theme) {
   // The selected train's whole working: the track it runs over and its stops.
   map.addSource("route", { type: "geojson", data: EMPTY });
   map.addSource("route-stops", { type: "geojson", data: EMPTY });
+  // Sections with one line out of use, and the disruption area being looked at.
+  map.addSource("oneline", { type: "geojson", data: EMPTY });
+  map.addSource("area", { type: "geojson", data: EMPTY });
 
   const round = { "line-cap": "round", "line-join": "round" };
   const stateOpacity = (key, on) => ["case", ["boolean", ["feature-state", key], false], on, 0];
+  map.addLayer({ id: "rail-area", type: "line", source: "area", layout: round,
+    paint: { "line-color": p.highlight, "line-width": width(9), "line-opacity": 0.5 } });
   map.addLayer({ id: "rail-highlight", type: "line", source: "tracks", layout: round,
     paint: { "line-color": p.highlight, "line-width": width(7), "line-opacity": stateOpacity("selected", 0.95) } });
   map.addLayer({ id: "rail", type: "line", source: "tracks", filter: ["==", ["get", "fo"], 0], layout: round,
@@ -116,6 +182,18 @@ function installLayers(map, theme) {
     paint: { "line-color": p.waiting, "line-width": width(3), "line-dasharray": [0.5, 0.8], "line-opacity": stateOpacity("restricted", 1) } });
   map.addLayer({ id: "rail-blocked", type: "line", source: "tracks",
     paint: { "line-color": p.blocked, "line-width": width(3.4), "line-dasharray": [1.1, 0.7], "line-opacity": stateOpacity("blocked", 1) } });
+  // One line of a double line out of use: dashed red beside the track on the
+  // failed line's side, with chevrons pointing the way that line leads.
+  const side = ["interpolate", ["exponential", 1.6], ["zoom"], 4, -2.6, 8, -3.6, 12, -6.5, 16, -11];
+  map.addLayer({ id: "rail-oneline", type: "line", source: "oneline",
+    paint: { "line-color": p.blocked, "line-width": width(2.4), "line-dasharray": [1.1, 0.7], "line-offset": side } });
+  map.addLayer({ id: "rail-oneline-dir", type: "symbol", source: "oneline", minzoom: 7.5,
+    layout: {
+      "symbol-placement": "line", "symbol-spacing": 64, "icon-image": "chevron", "icon-rotation-alignment": "map",
+      "icon-allow-overlap": true, "icon-ignore-placement": true,
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 7.5, 0.8, 12, 1, 16, 1.4],
+      "icon-offset": [0, -7.5],
+    } });
   map.addLayer({ id: "rail-hit", type: "line", source: "tracks", paint: { "line-color": "#000", "line-width": 14, "line-opacity": 0 } });
 
   const radius = (low, high) => ["interpolate", ["linear"], ["zoom"], 4, low, 10, (low + high) / 2, 16, high];
@@ -231,7 +309,7 @@ export default function RailMap({ topo, live, selection, onSelect, theme, showRe
   const props = useRef({});
   props.current = { topo, live, selection, onSelect, theme, showRepairs, area: parseArea(area) };
   const st = useRef({
-    edgeStates: new Map(), routeEdges: new Set(), selectedEdge: null, incidents: new Map(),
+    edgeStates: new Map(), routeEdges: new Set(), selectedEdge: null, incidents: new Map(), onelineKey: null, areaId: null,
     from: new Map(), to: new Map(), info: new Map(), shown: new Map(), t0: 0, raf: 0, fittedFor: null, theme,
   });
 
@@ -245,6 +323,9 @@ export default function RailMap({ topo, live, selection, onSelect, theme, showRe
     st.current.edgeStates = new Map();
     st.current.routeEdges = new Set();
     st.current.selectedEdge = null;
+    // Another network has other areas: drop a band that belongs to the last one.
+    if (st.current.areaId && !t.areaById?.has(st.current.areaId)) st.current.areaId = null;
+    map.getSource("area")?.setData(areaData(t, st.current.areaId));
     if (st.current.fittedFor !== t.serverId && t.bounds) {
       map.fitBounds(t.bounds, { padding: 48, duration: 0 });
       st.current.fittedFor = t.serverId;
@@ -266,25 +347,51 @@ export default function RailMap({ topo, live, selection, onSelect, theme, showRe
     for (const [i, s] of next) map.setFeatureState({ source: "tracks", id: i }, s);
     st.current.edgeStates = next;
 
-    // Incident markers at the middle of each blocked section.
+    // Failed single lines, redrawn only when the set changes.
+    const onelineKey = (l?.edges_live || []).filter((el) => el.closed_toward && !el.blocked)
+      .map((el) => `${el.id}>${el.closed_toward}`).join("|");
+    if (onelineKey !== st.current.onelineKey) {
+      map.getSource("oneline")?.setData(onelineData(t, l));
+      st.current.onelineKey = onelineKey;
+    }
+
+    // Incident markers at the middle of each closed or restricted section;
+    // where a section has more than one, the most serious shows.
+    const weight = (d) => (d.incident_type === "speed_restriction" ? 0 : d.toward ? 1 : 2);
     const active = new Map();
     for (const d of l?.disasters || []) {
       const edge = t.edgeById.get(d.edge_id);
-      if (d.active && edge) active.set(edge.id, { edge, d });
+      if (!d.active || !edge) continue;
+      const had = active.get(edge.id);
+      if (!had || weight(d) > weight(had.d)) active.set(edge.id, { edge, d });
     }
     for (const [id, marker] of st.current.incidents) {
       if (!active.has(id)) { marker.remove(); st.current.incidents.delete(id); }
     }
     for (const [id, { edge, d }] of active) {
-      if (st.current.incidents.has(id)) continue;
-      const mid = edgeMidpoint(edge, t);
-      if (!mid) continue;
-      const el = document.createElement("div");
-      el.className = d.incident_type === "speed_restriction" ? "incident-marker is-caution" : "incident-marker";
-      el.title = `${incidentLabel(d)}: ${edgeName(t, edge)}`;
-      const marker = new maplibregl.Marker({ element: el }).setLngLat(mid).addTo(map);
-      st.current.incidents.set(id, marker);
+      let marker = st.current.incidents.get(id);
+      if (!marker) {
+        const mid = edgeMidpoint(edge, t);
+        if (!mid) continue;
+        const el = document.createElement("div");
+        el.className = "incident-marker";
+        marker = new maplibregl.Marker({ element: el }).setLngLat(mid).addTo(map);
+        st.current.incidents.set(id, marker);
+      }
+      // MapLibre keeps its own classes on the element, so toggle ours.
+      const el = marker.getElement();
+      el.classList.toggle("is-caution", d.incident_type === "speed_restriction");
+      el.classList.toggle("is-oneline", d.incident_type !== "speed_restriction" && !!d.toward);
+      const title = `${incidentLabel(d, t)}: ${edgeName(t, edge)}`;
+      if (el.title !== title) el.title = title;
     }
+  };
+
+  // The disruption area being looked at, as a band under its sections.
+  const drawArea = () => {
+    const map = mapRef.current;
+    if (!map || !ready.current) return;
+    map.getSource("area")?.setData(areaData(props.current.topo, st.current.areaId));
   };
 
   const syncSelection = () => {
@@ -392,7 +499,17 @@ export default function RailMap({ topo, live, selection, onSelect, theme, showRe
     if (!map || !f || !t) return;
     st.current.userMoved = true;
     const duration = prefersReducedMotion() ? 0 : 900;
-    if (f.type === "station") {
+    // Any other focus clears a disruption area's band; { id: null } just clears it.
+    const areaId = f.type === "disruption" && f.id && t.areaById?.has(f.id) ? f.id : null;
+    if (areaId !== st.current.areaId) {
+      st.current.areaId = areaId;
+      drawArea();
+    }
+    if (f.type === "disruption") {
+      const a = areaId && t.areaById.get(areaId);
+      const b = a && boundsOfEdges(a.edges.map((id) => t.edgeById.get(id)).filter(Boolean), t);
+      if (b) map.fitBounds(b, { padding: 90, maxZoom: 12, duration });
+    } else if (f.type === "station") {
       const c = t.coords.get(f.id);
       if (c) map.flyTo({ center: c, zoom: Math.max(map.getZoom(), 10.5), duration });
     } else if (f.type === "edge") {
@@ -415,7 +532,9 @@ export default function RailMap({ topo, live, selection, onSelect, theme, showRe
 
   const restore = () => {
     syncTopology();
+    st.current.onelineKey = null; // the style was rebuilt, so redraw the failed lines
     syncEdges();
+    drawArea();
     syncSelection();
     syncTrains();
     applyRepairs();

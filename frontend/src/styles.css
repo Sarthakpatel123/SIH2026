@@ -630,6 +630,18 @@ ol, ul {
   border-color: var(--danger);
 }
 
+/* the working line, with the failed one dashed red beside it */
+.key-oneline {
+  height: 8px;
+  border-top: 2px solid var(--ink-3);
+  border-bottom: 3px dashed var(--danger);
+}
+
+.key-restricted {
+  border-top-style: dotted;
+  border-color: var(--caution);
+}
+
 .key-freight {
   border-top-width: 2px;
   border-color: var(--freight);
@@ -702,14 +714,15 @@ ol, ul {
   font-size: 13px;
 }
 
-/* incident marker: the one piece of ambient motion, to pull the eye to a blockage */
+/* incident marker: the one piece of ambient motion, to pull the eye to a blockage.
+   No position here: MapLibre's .maplibregl-marker makes it absolute, which
+   places each marker on its own section (relative would stack them). */
 .incident-marker {
   width: 14px;
   height: 14px;
   border-radius: 50%;
   background: var(--danger);
   border: 2px solid var(--panel);
-  position: relative;
 }
 
 .incident-marker::after {
@@ -1634,3 +1647,92 @@ h3 {
 }
 .rl-toggle { margin-top: 8px; }
 .incident-marker.is-caution { filter: hue-rotate(35deg) saturate(1.2); }
+/* One line out of use: a ring, not a solid dot, as the other line still runs. */
+.incident-marker.is-oneline {
+  background: var(--panel);
+  border: 4px solid var(--danger);
+}
+
+/* Disruption areas: stretches where several sections can fail at once */
+.area-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.area-list > li {
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--panel);
+}
+
+.area-list > li.is-open {
+  border-color: var(--ink-3);
+}
+
+.area-head {
+  display: grid;
+  gap: 1px;
+  width: 100%;
+  padding: 8px 10px 7px;
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.area-head:hover .area-name {
+  text-decoration: underline;
+}
+
+.area-name {
+  font-weight: 700;
+}
+
+.area-head .muted,
+.area-head .is-danger {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.area-head .is-danger {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.area-form {
+  padding: 10px 10px 12px;
+  border-top: 1px solid var(--rule);
+}
+
+.area-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.area-fields label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.area-fields label.is-wide {
+  grid-column: 1 / -1;
+}
+
+.area-fields select {
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 9px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 14.5px;
+}
+
+.area-form .actions {
+  margin-top: 12px;
+}

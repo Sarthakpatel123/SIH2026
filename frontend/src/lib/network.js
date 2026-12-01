@@ -108,6 +108,8 @@ export function indexTopology(raw) {
   });
 
   const cumCache = new Map();
+  /** Disruption areas: stretches where several sections can fail at once. */
+  const areas = (raw.areas || []).filter((a) => (a.edges || []).every((id) => edgeById.has(id)));
   return {
     serverId: raw.server_id,
     isGeo,
@@ -117,6 +119,8 @@ export function indexTopology(raw) {
     stationById,
     edgeById,
     edgeIndex,
+    areas,
+    areaById: new Map(areas.map((a) => [a.id, a])),
     neighbours,
     coords,
     rank,
@@ -318,11 +322,12 @@ const WAITING = {
   congestion: "Waiting for the section ahead to clear",
   blocked: "Waiting at a blocked section",
   blocked_ahead: "Waiting for the blocked section ahead to reopen",
-  safety_hold: "Stopped on a blocked section until it reopens",
+  safety_hold: "Stopped where it is until its line reopens",
   interlocking: "Waiting for the junction to clear",
   route: "Waiting for the junction to clear",
   invalid_route: "Waiting for a route",
   precedence: "Giving way to a higher-priority train",
+  single_line: "Waiting its turn: one line is out of use and the other is worked both ways",
 };
 
 /** Precedence on the line, highest first (the backend's CLASS_PRIORITY). */
@@ -353,7 +358,9 @@ export function trainStatusText(t) {
   }
   switch (t.status) {
     case "scheduled": return "Not yet departed";
-    case "running": return t.manual_hold ? "Running; to be held at the next station" : "Running";
+    case "running":
+      if (t.manual_hold) return "Running; to be held at the next station";
+      return t.wrong_line ? "Running on the other line: its own is out of use" : "Running";
     case "waiting":
       if (t.waiting_reason === "precedence" && t.giving_way_to) return `Giving way to ${serviceName(t.giving_way_to)}`;
       return WAITING[t.waiting_reason] || "Waiting";
@@ -367,10 +374,22 @@ export function trainStatusText(t) {
   }
 }
 
-/** "Flood", "Track failure" or "Speed limit 60 km/h" for an incident. */
-export function incidentLabel(d) {
+/** "Flood", "Track failure on the line towards Barabanki" or "Speed limit 60 km/h" for an incident. */
+export function incidentLabel(d, topo) {
   if (d?.incident_type === "speed_restriction") return `Speed limit ${Math.round(d.limit_kmh)} km/h`;
-  return d?.incident_type === "flood" ? "Flood" : "Track failure";
+  const kind = d?.incident_type === "flood" ? "Flood" : "Track failure";
+  return d?.toward ? `${kind} on the line towards ${stationName(topo, d.toward)}` : kind;
+}
+
+/** When an incident began and when it is expected to end. Incidents stay until
+ *  the controller clears them, so one past its expected time is "overdue". */
+export function incidentTiming(d, now) {
+  const verb = d?.incident_type === "speed_restriction" ? "be lifted" : "reopen";
+  const since = d?.since != null ? `since ${fmtClock(d.since)}, ` : "";
+  if (now != null && d?.clear_at != null && now > d.clear_at) {
+    return `${since}expected to ${verb} by ${fmtClock(d.clear_at)}: overdue`;
+  }
+  return `${since}expected to ${verb} around ${fmtClock(d?.clear_at)}`;
 }
 
 /** A train's timetabled stops still ahead: station, due time and expected

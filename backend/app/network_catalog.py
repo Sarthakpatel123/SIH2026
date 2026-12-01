@@ -24,7 +24,7 @@ from .models import Station, Edge
 # Importing them only cost start-up time and logged a misleading
 # "maharashtra_full.json is missing" warning on every start.
 from .network_india_full import (INDIA_FULL_STATIONS, INDIA_FULL_EDGES, INDIA_FULL_TRAIN_SEED,
-                                 INDIA_FULL_DEPOT, INDIA_FULL_DEFAULT_DISASTER_EDGE)
+                                 INDIA_FULL_DEPOT, INDIA_FULL_DEFAULT_DISASTER_EDGE, INDIA_FULL_AREAS)
 
 
 def _with_default_max_load(edges: List[Edge]) -> List[Edge]:
@@ -59,6 +59,9 @@ class ServerSpec:
     emergency_depot_id: str
     start_clock_min: float = 360.0
     recommended_cargo: List[str] = field(default_factory=lambda: ["Steel", "Electronics", "Machinery", "Grain"])
+    # Disruption areas: stretches where several sections can fail at once,
+    # each {"id", "name", "region", "stations": [station ids along the stretch]}.
+    areas: List[Dict] = field(default_factory=list)
 
 
 # =============================================================================
@@ -331,6 +334,7 @@ SERVERS_REGISTRY: Dict[str, ServerSpec] = {
         default_disaster_type="flood",
         emergency_depot_id=INDIA_FULL_DEPOT,
         recommended_cargo=["Steel", "Electronics", "Machinery", "Grain", "Textiles", "Cotton", "Sugar", "Mangoes", "Fish", "Coal"],
+        areas=INDIA_FULL_AREAS,
     ),
 
     # These two are intentionally FAKE / DEMO servers. They are small synthetic
@@ -351,6 +355,11 @@ SERVERS_REGISTRY: Dict[str, ServerSpec] = {
         default_disaster_type="flood",
         emergency_depot_id="F",
         recommended_cargo=["Steel", "Electronics", "Machinery", "Grain"],
+        areas=[
+            {"id": "alpha-north", "name": "North line: North Yard - Airport Terminal", "stations": ["A", "B", "C", "H"]},
+            {"id": "alpha-spine", "name": "Middle line: Industrial Hub - Port Logistics", "stations": ["D", "K", "E", "I"]},
+            {"id": "alpha-south", "name": "South line: West Yard - South Freight", "stations": ["G", "F", "J", "L"]},
+        ],
     ),
     "neo_vanguard": ServerSpec(
         id="neo_vanguard",
@@ -367,6 +376,13 @@ SERVERS_REGISTRY: Dict[str, ServerSpec] = {
         default_disaster_type="track_failure",
         emergency_depot_id="AEG",
         recommended_cargo=["Steel", "Machinery", "Electronics", "Coal"],
+        areas=[
+            {"id": "nv-spine", "name": "Spine: Spire Terminal - Quantum Depot", "stations": ["SPT", "VTX", "NXC", "QNT"]},
+            {"id": "nv-ring-east", "name": "Outer ring east: Spire Terminal - Obsidian Logistics",
+             "stations": ["SPT", "ZNC", "HPY", "OBS"]},
+            {"id": "nv-ring-west", "name": "Outer ring west: Aegis Emergency Bay - Spire Terminal",
+             "stations": ["AEG", "TTF", "PLS", "SPT"]},
+        ],
     ),
 }
 

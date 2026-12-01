@@ -18,7 +18,9 @@ export default function Legend({ topo, showRepairs, onToggleRepairs }) {
             <li><i className="key-dot" style={{ background: "var(--danger)" }} />Relief train</li>
             <li><i className="key-ring" style={{ borderColor: "var(--caution)" }} />Waiting at a signal</li>
             <li><i className="key-plate" />Principal station</li>
-            <li><i className="key-line key-blocked" />Blocked section</li>
+            <li><i className="key-line key-blocked" />Section closed, all lines</li>
+            <li><i className="key-line key-oneline" />One line out of use, on its side</li>
+            <li><i className="key-line key-restricted" />Speed limit</li>
             {freight && <li><i className="key-line key-freight" />Dedicated freight corridor</li>}
           </ul>
           {repaired > 0 && (

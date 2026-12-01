@@ -64,7 +64,8 @@ Open <http://localhost:5173>. Vite proxies `/api` and `/ws` to port 8000.
   Sitapur and Hardoi). Each has its own timetable: 25 workings in Jammu, 54 in
   Mumbai (mostly suburban locals) and 30 in Lucknow, real trains on their real
   routes plus representative locals and freight. A region's page works like a
-  zone's and also lists its lines. Link one with `#region=mumbai`.
+  zone's, lists its lines and its disruption areas (see below). Link one with
+  `#region=mumbai`.
 - **Zones** lists every railway zone with the trains in it now. A zone's page
   shows its headquarters, divisions and network, live figures for the zone,
   every train in it or heading into it, and all its stations; it can also
@@ -78,8 +79,9 @@ Open <http://localhost:5173>. Vite proxies `/api` and `/ws` to port 8000.
   compressed into the first ninety minutes so the zone fills up quickly.
 - Click a **station** for its nameboard, connections and the trains heading
   there; a **train** for its route, position, delay, hold/release and reroute;
-  a **track section** to flood it, fail it, limit its speed or reopen it, and
-  to forecast the effect of closing it.
+  a **track section** to flood it, fail it (all its lines, or only the line
+  towards one end), limit its speed or reopen it, and to forecast the effect
+  of closing it.
 - **Plan** books freight trains between any two stations and runs closure
   what-ifs. **Trains** lists every working on the network.
 - The map key can highlight the sections that cross a repaired gap in the
@@ -127,19 +129,51 @@ Open <http://localhost:5173>. Vite proxies `/api` and `/ws` to port 8000.
   page shows an arrivals board.
 - **Speed restrictions.** Besides flooding or failing a section, it can be
   limited to 30 or 60 km/h for fog, rain or track work: trains keep running,
-  more slowly.
+  more slowly, until the limit is lifted.
 - **Demos.** The Mumbai, Jammu and Lucknow region pages and the NCR zone page
   have a **Start demo** button (`demos.py`). It resets the simulation, runs it
-  to a busy moment and, a few minutes later, plays an incident: monsoon
-  flooding between Sion and Kurla, a landslide beyond Banihal, a points failure
-  outside Lucknow, fog between Aligarh and Tundla. Zone and region pages show
-  the last hour's arrivals, the share on time and the delay rerouting saved.
+  to a busy moment and, a few minutes later, plays an incident: monsoon rain
+  flooding three sections in a row between Sion and Ghatkopar, landslides that
+  close the Kashmir valley line beyond Banihal and beyond Anantnag (two
+  sections apart), the line towards Barabanki failing for two sections out of
+  Lucknow while the other line keeps working, fog between Aligarh and Tundla.
+  The incident stays until the presenter reopens it from the page. Zone and
+  region pages show the last hour's arrivals, the share on time and the delay
+  rerouting saved.
 
 ### How incidents, holds and reroutes behave
 
+- **Closures stay until reopened.** A flood, a failure or a speed limit is
+  given an expected duration, shown with the incident ("expected to reopen
+  around 14:20", and "overdue" once that time has passed), but only the
+  controller ends it, with **Reopen**, **Restore the line** or **Lift speed
+  limit** on the section's page or in the incident lists. Rerouting plans on
+  the expected time, and on 30 minutes more once a closure is overdue.
 - A train already on a section that floods or fails **stops where it is** and
-  waits there until the section reopens, by its timer or with **Reopen**. It
-  never jumps back to the station behind it.
+  waits there until the section reopens. It never jumps back to the station
+  behind it.
+- **One line of a double line.** Usually only one of the two lines fails. A
+  section can be flooded or failed on the line towards one of its ends only.
+  Then only the trains on that line stop where they are; trains on the other
+  line keep running. Trains that would use the failed line cross over to the
+  other one, which carries both directions one train at a time (single-line
+  working) until the line is restored. Where a section has four lines, the
+  failed direction keeps its remaining line. The incident names the line
+  ("Flood on the line towards Kurla"), and the map draws it dashed red on its
+  own side of the track (Indian trains keep left) with chevrons pointing the
+  way it leads.
+- **Disruption areas.** Storms, floods and landslides often put several
+  sections out of use at once. Each region has stretches where this can
+  happen, listed on its page: Mumbai's Central line (Dadar - Thane), Western
+  line (Bandra - Borivali), Harbour line (Wadala Road - Vashi) and Bhor ghat;
+  Jammu's Kashmir valley (Banihal - Srinagar), Chenab bridge line (Katra -
+  Banihal) and Pathankot - Jammu Tawi; Lucknow - Barabanki, Lucknow - Kanpur
+  over the Ganga bridge and Lucknow - Rae Bareli. Opening one shows it on the
+  map; it can then be flooded or failed for two to six sections, in a row or
+  here and there, on all lines or only one direction's line, and reopened all
+  at once. The two demo networks have three areas each, on the Overview tab
+  (`regions.py`, `DISRUPTION_AREAS`; `network_catalog.py` for the demo
+  networks).
 - Trains heading for a closed section take a detour only when the detour
   beats waiting for their turn on it: the time until it reopens plus the
   trains that will use it first (any stopped on it, and those already
@@ -160,8 +194,9 @@ Open <http://localhost:5173>. Vite proxies `/api` and `/ws` to port 8000.
   without the closure. It runs on a copy of the live network, so the live
   simulation keeps going meanwhile.
 - **Relief trains.** Flooding or failing a section (from its page, a zone
-  or region page, or a demo) sends a relief train from the nearest terminal
-  to the section. It has right of way over other trains and may use the
+  or region page, a disruption area or a demo) sends a relief train from the
+  nearest terminal to the section; for a disruption area, one train to the
+  first section. It has right of way over other trains and may use the
   freight corridors, works at the section until it reopens, then runs back
   and stands by for the next incident. The section's page, the incident
   lists and the relief train's own page show where it is.
@@ -176,7 +211,7 @@ backend/                 FastAPI + OR-Tools (Python)
     optimizer.py         CP-SAT departure ordering and what-if forecasting
     demos.py             the four ready-made demos and the incident each one plays
     zones.py             railway zones: names, clean station assignment, summaries
-    regions.py           Jammu, Mumbai and Lucknow regions: lines, platforms, track counts, line speeds
+    regions.py           Jammu, Mumbai and Lucknow regions: lines, platforms, track counts, line speeds, disruption areas
     region_timetables.py the three regions' timetables
     network.py           shortest safe paths (Dijkstra on section length)
     network_catalog.py   registered networks (India + two demo networks)
@@ -203,7 +238,8 @@ frontend/                React + Vite + MapLibre GL
 
 The frontend downloads the topology once from `GET /api/topology` (gzipped,
 with an ETag) and then receives ~0.55 s live ticks over `/ws/state`
-(trains; occupied, blocked and speed-restricted sections; incidents; events;
+(trains; occupied, closed, one-line-closed and speed-restricted sections;
+incidents; events;
 the running demo; and the last hour's figures per zone and region). A
 train's route, stops and timetable are sent only when they change.
 
@@ -211,11 +247,13 @@ train's route, stops and timetable are sent only when they change.
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/topology?server_id=` | Stations, full track geometry, zone and region summaries |
+| GET | `/api/topology?server_id=` | Stations, full track geometry, zone and region summaries, disruption areas |
 | GET | `/api/servers` | Available networks |
 | POST | `/api/server/select` | Switch the active network |
 | POST | `/api/run`, `/api/speed`, `/api/optimizer`, `/api/reset` | Simulation controls |
-| POST | `/api/track/control` | Close a section (`flood`, `track_failure`, `block`), limit its speed (`restrict` with `limit_kmh`) or reopen it (`clear`) |
+| POST | `/api/track/control` | Close a section (`flood`, `track_failure`, `block`; with `toward`, a station id at one end, only the line towards it), limit its speed (`restrict` with `limit_kmh`) or reopen it (`clear`); `duration_min` is the expected duration |
+| POST | `/api/area/disrupt` | Close several sections of a disruption area: `area_id`, `pattern` (`continuous` or `scattered`), `count`, `action` (`flood` or `track_failure`), `duration_min`, `lines` (`both`, `forward` or `backward`) |
+| POST | `/api/area/clear` | Reopen every section of a disruption area (`area_id`) |
 | POST | `/api/demo` | Start a zone's or region's ready-made demo (`area_type` `zone` or `region`, `area_id` such as `NCR` or `mumbai`) |
 | POST | `/api/hold`, `/api/route` | Hold/release a train, reroute it |
 | POST | `/api/freight-order` | Book a freight working |

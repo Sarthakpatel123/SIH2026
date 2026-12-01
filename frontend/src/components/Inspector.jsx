@@ -80,7 +80,7 @@ export default function Inspector(props) {
             ))}
           </div>
           <div className="inspector-body" role="tabpanel" id="inspector-panel" aria-labelledby={`tab-${current}`}>
-            {current === "overview" && <Overview topo={topo} meta={meta} live={live} pick={pick} act={act} />}
+            {current === "overview" && <Overview topo={topo} meta={meta} live={live} pick={pick} act={act} focusOn={focusOn} />}
             {current === "trains" && <Fleet topo={topo} live={live} pick={pick} />}
             {current === "zones" && <Zones topo={topo} live={live} pick={pick} />}
             {current === "plan" && <Plan topo={topo} meta={meta} act={act} pick={pick} draft={draft} setDraft={setDraft} />}

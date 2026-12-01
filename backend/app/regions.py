@@ -70,6 +70,29 @@ REGIONS = {
     },
 }
 
+# Disruption areas: smaller stretches inside each region where several
+# sections can be put out of use at once, in a row or here and there, as a
+# storm, a landslide or a cable theft does (SimulationEngine.disrupt_area).
+# Each is (id, name, the station codes the stretch runs through).
+DISRUPTION_AREAS = {
+    "mumbai": [
+        ("mum-central", "Central line: Dadar - Thane", ["DR", "CLA", "TNA"]),
+        ("mum-western", "Western line: Bandra - Borivali", ["BA", "ADH", "BVI"]),
+        ("mum-harbour", "Harbour line: Wadala Road - Vashi", ["VDLR", "VSH"]),
+        ("mum-ghat", "Bhor ghat: Karjat - Lonavala", ["KJT", "LNL"]),
+    ],
+    "jammu": [
+        ("jam-valley", "Kashmir valley: Banihal - Srinagar", ["BAHL", "ANT", "SINA"]),
+        ("jam-chenab", "Chenab bridge line: Katra - Banihal", ["SVDK", "BAHL"]),
+        ("jam-tawi", "Pathankot - Jammu Tawi", ["PTK", "PTKC", "KTHU", "JAT"]),
+    ],
+    "lucknow": [
+        ("lko-barabanki", "Lucknow - Barabanki", ["LKO", "BBK"]),
+        ("lko-kanpur", "Lucknow - Kanpur (Ganga bridge)", ["LKO", "CPB"]),
+        ("lko-raebareli", "Lucknow - Rae Bareli", ["LKO", "RBL"]),
+    ],
+}
+
 # Platforms the busiest stations really have (approximate). The OSM build
 # gives every station two or four, which would choke a suburban terminus
 # that turns trains round all day.

@@ -19,6 +19,7 @@ from .network_india_full import INDIA_FULL_REGIONS, TIMETABLE_ZONES
 from .zones import zone_summaries
 from .schemas import (
     RunRequest, SpeedRequest, OptimizerRequest, DisasterRequest, FreightOrderRequest, WhatIfRequest, HoldRequest, RouteRequest, TrackControlRequest, ServerSelectRequest, DemoRequest,
+    AreaDisruptRequest, AreaClearRequest,
 )
 
 app = FastAPI(title="Rail-Twin API")
@@ -220,6 +221,9 @@ def _topology_for(server_id: str) -> Dict:
             # Ready-made demos for the zone and region pages, by "zone:NCR" / "region:mumbai".
             "demos": ({key: {"title": d["title"], "text": d["text"], "incident": d["incident"]["label"]}
                        for key, d in DEMOS.items()} if eng.server_id == DEFAULT_SERVER_ID else {}),
+            # Disruption areas: stretches where several sections can fail at once.
+            "areas": [{k: a[k] for k in ("id", "name", "region", "stations", "edges", "km", "double")}
+                      for a in eng.areas],
             "stations": [s.to_dict() for s in eng.stations],
             "edges": [
                 {
@@ -345,7 +349,9 @@ def _state_dynamic_payload(eng, full: bool = True, broadcast: bool = False) -> d
         },
         "platform_occupancy": {sid: sorted(ids) for sid, ids in eng.platform_occupancy.items() if ids},
         "events": eng.events[-40:],
-        "edges_live": [{"id": e.id, "blocked": e.blocked, "incident_type": e.incident_type, "caution": e.caution, "occupied_by": e.occupied_by, "freight_load": e.freight_load} for e in eng.edges if e.blocked or e.caution or e.occupied_by or e.freight_load],
+        "edges_live": [{"id": e.id, "blocked": e.blocked, "incident_type": e.incident_type, "caution": e.caution,
+                        "closed_toward": e.closed_toward, "occupied_by": e.occupied_by, "freight_load": e.freight_load}
+                       for e in eng.edges if e.blocked or e.caution or e.closed_toward or e.occupied_by or e.freight_load],
         # Demo running, if any, and its incident still to come.
         "demo": eng.demo,
         "scheduled": [{"at": x["at"], "label": x["label"]} for x in eng.scheduled_incidents],
@@ -539,8 +545,29 @@ async def track_control(req: TrackControlRequest):
     if len(edge_ids) > 1:
         result = engine.control_track_multi(edge_ids, req.action, req.duration_min, req.limit_kmh)
     else:
-        result = engine.control_track(edge_ids[0], req.action, req.duration_min, req.limit_kmh)
+        result = engine.control_track(edge_ids[0], req.action, req.duration_min, req.limit_kmh, toward=req.toward)
     await _broadcast_state_snapshot(engine)
+    return result
+
+
+@app.post("/api/area/disrupt")
+async def area_disrupt(req: AreaDisruptRequest):
+    """Put several sections of a disruption area out of use together, in a
+    row or here and there; whole sections or one line of double lines."""
+    engine = get_active_engine()
+    result = engine.disrupt_area(req.area_id, req.pattern, req.count, req.action, req.duration_min, req.lines)
+    if result.get("ok"):
+        await _broadcast_state_snapshot(engine)
+    return result
+
+
+@app.post("/api/area/clear")
+async def area_clear(req: AreaClearRequest):
+    """Reopen every section of a disruption area that has an incident."""
+    engine = get_active_engine()
+    result = engine.clear_area(req.area_id)
+    if result.get("ok"):
+        await _broadcast_state_snapshot(engine)
     return result
 
 
