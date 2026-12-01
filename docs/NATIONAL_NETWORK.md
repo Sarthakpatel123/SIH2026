@@ -16,10 +16,10 @@ python backend/tools/validate_network.py backend/app/data/india_full.json 5 0.95
 
 | | Previous build | Current build |
 |---|---|---|
-| Stations in the graph | 9,133 | 9,115 |
-| Sections (station-to-station edges) | 9,830 | 10,831 |
+| Stations in the graph | 9,133 | 9,138 |
+| Sections (station-to-station edges) | 9,830 | 10,858 |
 | Separate pieces | 1,101 | **1** |
-| Largest connected piece | 346 stations (3.8%) | **9,115 (100%)** |
+| Largest connected piece | 346 stations (3.8%) | **9,138 (100%)** |
 
 Distances over the graph against published rail distances:
 
@@ -57,7 +57,7 @@ Distances over the graph against published rail distances:
 Every repair is direction-checked so parallel tracks are never stitched
 together sideways, and every repair link is written to
 `backend/app/data/india_topology_qa.geojson` (open it in geojson.io or QGIS
-to review). In the app, the map key has a switch that highlights the 162
+to review). In the app, the map key has a switch that highlights the 164
 sections that cross a repaired gap.
 
 | Pass | What it fixes | Count |

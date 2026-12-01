@@ -6,7 +6,7 @@ geometry, incident injection (flood, track failure), automatic rerouting,
 freight booking and OR-Tools what-if forecasts. Built for Smart India
 Hackathon 2026.
 
-- **9,115 stations and 10,831 track sections in one connected network**,
+- **9,138 stations and 10,858 track sections in one connected network**,
   built from OpenStreetMap. Distances match published rail distances to
   within a few percent (New Delhi – Chennai 2,179 km against 2,175 km).
   See [docs/NATIONAL_NETWORK.md](docs/NATIONAL_NETWORK.md).
@@ -78,8 +78,8 @@ Open <http://localhost:5173>. Vite proxies `/api` and `/ws` to port 8000.
   compressed into the first ninety minutes so the zone fills up quickly.
 - Click a **station** for its nameboard, connections and the trains heading
   there; a **train** for its route, position, delay, hold/release and reroute;
-  a **track section** to flood it, fail it or reopen it, and to forecast the
-  effect of closing it.
+  a **track section** to flood it, fail it, limit its speed or reopen it, and
+  to forecast the effect of closing it.
 - **Plan** books freight trains between any two stations and runs closure
   what-ifs. **Trains** lists every working on the network.
 - The map key can highlight the sections that cross a repaired gap in the
@@ -149,10 +149,11 @@ Open <http://localhost:5173>. Vite proxies `/api` and `/ws` to port 8000.
 backend/                 FastAPI + OR-Tools (Python)
   app/
     main.py              REST + WebSocket API, tick loop
-    simulation.py        SimulationEngine: movement, platforms, incidents, rerouting
+    simulation.py        SimulationEngine: movement, signalling, stops, timetables, incidents, rerouting
     optimizer.py         CP-SAT departure ordering and what-if forecasting
+    demos.py             the four ready-made demos and the incident each one plays
     zones.py             railway zones: names, clean station assignment, summaries
-    regions.py           Jammu, Mumbai and Lucknow regions: lines, platforms, track counts
+    regions.py           Jammu, Mumbai and Lucknow regions: lines, platforms, track counts, line speeds
     region_timetables.py the three regions' timetables
     network.py           shortest safe paths (Dijkstra on section length)
     network_catalog.py   registered networks (India + two demo networks)
@@ -179,7 +180,9 @@ frontend/                React + Vite + MapLibre GL
 
 The frontend downloads the topology once from `GET /api/topology` (gzipped,
 with an ETag) and then receives ~0.55 s live ticks over `/ws/state`
-(trains, occupied and blocked sections, incidents, events).
+(trains; occupied, blocked and speed-restricted sections; incidents; events;
+the running demo; and the last hour's figures per zone and region). A
+train's route, stops and timetable are sent only when they change.
 
 ### API
 
@@ -189,7 +192,8 @@ with an ETag) and then receives ~0.55 s live ticks over `/ws/state`
 | GET | `/api/servers` | Available networks |
 | POST | `/api/server/select` | Switch the active network |
 | POST | `/api/run`, `/api/speed`, `/api/optimizer`, `/api/reset` | Simulation controls |
-| POST | `/api/track/control` | `flood`, `track_failure`, `block` or `clear` a section |
+| POST | `/api/track/control` | Close a section (`flood`, `track_failure`, `block`), limit its speed (`restrict` with `limit_kmh`) or reopen it (`clear`) |
+| POST | `/api/demo` | Start a zone's or region's ready-made demo (`area_type` `zone` or `region`, `area_id` such as `NCR` or `mumbai`) |
 | POST | `/api/hold`, `/api/route` | Hold/release a train, reroute it |
 | POST | `/api/freight-order` | Book a freight working |
 | POST | `/api/whatif` | Forecast a closure with and without rerouting |
