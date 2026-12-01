@@ -25,7 +25,9 @@ export const api = {
   setSpeed: (mult) => post("/api/speed", { mult }),
   setOptimizer: (on) => post("/api/optimizer", { on }),
   reset: () => post("/api/reset"),
-  trackControl: (edge_id, action, duration_min = 42) => post("/api/track/control", { edge_id, action, duration_min }),
+  trackControl: (edge_id, action, duration_min = 42, limit_kmh = null) =>
+    post("/api/track/control", { edge_id, action, duration_min, ...(limit_kmh ? { limit_kmh } : {}) }),
+  startDemo: (area_type, area_id) => post("/api/demo", { area_type, area_id }),
   holdTrain: (train_id, hold) => post("/api/hold", { train_id, hold }),
   changeRoute: (train_id, destination, via = []) => post("/api/route", { train_id, destination, via }),
   freightOrder: (origin, destination, cargo, quantity) => post("/api/freight-order", { origin, destination, cargo, quantity }),

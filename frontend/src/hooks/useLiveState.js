@@ -46,10 +46,11 @@ export function useLiveState() {
           serverRef.current = msg.server_id;
           setMeta(msg);
         } else if (msg.type === "state_delta" && msg.server_id === serverRef.current) {
+          // Stops and timetable come with the route and change with it.
           const routes = routesRef.current;
           for (const t of msg.trains || []) {
-            if (t.route) routes.set(t.id, t.route);
-            else t.route = routes.get(t.id) || [];
+            if (t.route) routes.set(t.id, { route: t.route, calls: t.calls || [], sched: t.sched || [] });
+            else Object.assign(t, routes.get(t.id) || { route: [], calls: [], sched: [] });
           }
           setLive(msg);
         }

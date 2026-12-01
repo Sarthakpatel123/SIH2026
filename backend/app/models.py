@@ -46,6 +46,9 @@ class Edge:
     freight_load: float = 0.0   # tonnes currently in transit on this corridor
     geometry: List[List[float]] = field(default_factory=list)  # [[lng,lat], ...] real curve points; empty = draw straight line (synthetic servers)
     geometry_source: str = "synthetic"  # "synthetic" | "smoothed" | "osm" -- how real this edge's curve is
+    vmax: float = 0.0           # line speed limit, km/h (0 = none: the demo networks)
+    caution: float = 0.0        # temporary speed restriction, km/h (0 = none)
+    auto_signal: bool = False   # automatic block signalling: trains follow each other a block apart
 
     def to_dict(self):
         return asdict(self)
@@ -58,17 +61,25 @@ class Edge:
         """Kept for readability at call sites: a capacity-1 segment behaves like a single track."""
         return self.capacity <= 1
 
-    def has_room(self, train_id: str) -> bool:
-        return train_id in self.occupied_by or len(self.occupied_by) < self.capacity
-
 
 @dataclass
 class Train:
     id: str
     type: str              # passenger | freight | emergency
     route: List[str]       # ordered station ids
-    speed: float           # km per simulated minute
+    speed: float           # km per simulated minute (the demo networks; see vmax)
     service_id: str = ""    # public/working number for the current service (e.g. P-101, P-101-R1)
+    cls: str = ""           # kind of service shown to people, e.g. "Rajdhani", "Suburban local"
+    vmax: float = 0.0       # top speed, km/h; when set, running speed follows each section's limit
+    run_factor: float = 0.0  # share of the top or line speed it averages between stops (0 = the default)
+    calls: List[str] = field(default_factory=list)  # stations it stops at on the way (unless stops_all)
+    stops_all: bool = True  # stops at every station (locals, passenger trains, the demo networks)
+    dwell: float = 1.0      # minutes at each stop
+    stop_penalty: float = 0.0  # minutes lost braking for a stop and accelerating away
+    turnaround: float = 6.0    # minutes at the far end before the next working
+    sched: List[list] = field(default_factory=list)  # timetable: [station id, minute] for origin and each stop
+    sched_delay: float = 0.0   # delay already counted when the timetable was drawn up
+    kmh: float = 0.0        # speed right now, km/h
     unit_id: str = ""       # stable physical consist identifier
     working_cycle: int = 0  # number of completed/restarted workings for this physical train
     route_idx: int = 0     # current leg: route[route_idx] -> route[route_idx+1]
@@ -79,7 +90,7 @@ class Train:
     home_terminal: str = ""
     scheduled_arrival: float = 0.0
     actual_arrival: float = 0.0
-    turnaround_until_tick: int = 0
+    turnaround_until: float = 0.0  # simulated minute its next working may be formed
     delay: float = 0.0     # minutes lost this working: waiting for platforms, sections and junctions,
                            # stopped by an incident, held by the controller, and the extra running time
                            # of detours (booked station stops are not delay)
@@ -89,10 +100,11 @@ class Train:
     completed_services: int = 0
     completed_arrivals: int = 0
     on_time_arrivals: int = 0
-    dep_tick: int = 0      # tick at which this train is scheduled to start
+    dep_tick: int = 0      # timetable data: minutes after the simulation starts that it departs
+    dep_at: float = 0.0    # simulated minute it departs (set from dep_tick, or when a working forms)
     started: bool = False
-    dwell_until_tick: int = 0  # tick before which this train may not depart its current platform
-    waiting_since_tick: int = 0  # first tick of the current operational wait
+    dwell_until: float = 0.0     # simulated minute before which it may not leave its stop
+    waiting_since: float = 0.0   # simulated minute the current wait began (0 = not waiting)
     waiting_reason: str = ""       # platform | congestion | route (junction) | blocked_ahead | safety_hold | invalid_route
     auto_routing_attempts: int = 0
     safety_hold: bool = False  # stopped where it is on a blocked section until the section reopens

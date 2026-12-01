@@ -1,5 +1,5 @@
 import { api } from "../api";
-import { edgeName, fmtClock, fmtDuration, fmtNum } from "../lib/network";
+import { edgeName, fmtClock, fmtDuration, fmtNum, incidentLabel } from "../lib/network";
 
 const LEVEL = { critical: "danger", warning: "caution", reroute: "route", arrive: "clear" };
 
@@ -48,13 +48,13 @@ export default function Overview({ topo, meta, live, pick, act }) {
               const edge = topo?.edgeById.get(d.edge_id);
               return (
                 <li key={d.edge_id}>
-                  <span className="incident-kind">{d.incident_type === "flood" ? "Flood" : "Track failure"}</span>
+                  <span className="incident-kind">{incidentLabel(d)}</span>
                   <button type="button" className="link-btn" onClick={() => pick({ type: "edge", id: d.edge_id })}>
                     {edge ? edgeName(topo, edge) : d.edge_id}
                   </button>
-                  <span className="muted">reopens at {fmtClock(d.clear_at)}</span>
-                  <button type="button" className="btn btn-small" onClick={() => act(() => api.trackControl(d.edge_id, "clear"), "Section reopened.")}>
-                    Reopen
+                  <span className="muted">{d.incident_type === "speed_restriction" ? "until" : "reopens at"} {fmtClock(d.clear_at)}</span>
+                  <button type="button" className="btn btn-small" onClick={() => act(() => api.trackControl(d.edge_id, "clear"), d.incident_type === "speed_restriction" ? "Speed limit lifted." : "Section reopened.")}>
+                    {d.incident_type === "speed_restriction" ? "Lift" : "Reopen"}
                   </button>
                 </li>
               );

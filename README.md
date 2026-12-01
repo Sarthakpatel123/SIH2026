@@ -85,6 +85,42 @@ Open <http://localhost:5173>. Vite proxies `/api` and `/ws` to port 8000.
 - The map key can highlight the sections that cross a repaired gap in the
   OpenStreetMap data.
 
+### How the simulation runs
+
+- **Speed buttons only change playback.** The simulation always advances in
+  half-minute steps; 1×, 2× and 5× run one, two or five simulated minutes per
+  tick, so journey times, delays and punctuality are the same at any speed.
+- **Real speeds.** Each kind of train has its top speed (Gatimaan and Vande
+  Bharat 160, Rajdhani and Shatabdi 130, Mail/Express 110, MEMU, DEMU and
+  Mumbai locals 100, freight 75 on ordinary lines and 100 on the freight
+  corridors). Lines have limits: 130 km/h on double lines, 100 on single lines
+  and across suburban Mumbai, 160 between Delhi and Agra, 40 on the Thal and
+  Bhor ghats (`regions.py`, `SPEED_SECTIONS`). Journey times come within a few
+  percent of the real ones: the Kanpur Shatabdi takes about 5 h, a CSMT -
+  Kalyan slow local 1 h 25 min.
+- **Real stops.** Locals, MEMUs, DEMUs and passenger trains stop everywhere;
+  Rajdhanis, Shatabdis and Vande Bharats only at the stations their timetable
+  lists; Mail/Express trains also at major stations; fast locals only at the
+  fast-line stations; freight only at its ends. Trains run straight through the
+  stations where they don't stop.
+- **Signalling.** On a single line only one train at a time is allowed between
+  two stations, in either direction. On double lines each direction has its own
+  track. Mumbai and NCR's double lines have automatic signalling, so trains
+  follow each other a block (1.2 km) apart and never overtake on one track.
+  Elsewhere one train per track is allowed between two stations.
+- **Timetables.** Every working has a timetable. A train's page shows each
+  next stop's due time and, when it is late, its expected time; a station's
+  page shows an arrivals board.
+- **Speed restrictions.** Besides flooding or failing a section, it can be
+  limited to 30 or 60 km/h for fog, rain or track work: trains keep running,
+  more slowly.
+- **Demos.** The Mumbai, Jammu and Lucknow region pages and the NCR zone page
+  have a **Start demo** button (`demos.py`). It resets the simulation, runs it
+  to a busy moment and, a few minutes later, plays an incident: monsoon
+  flooding between Sion and Kurla, a landslide beyond Banihal, a points failure
+  outside Lucknow, fog between Aligarh and Tundla. Zone and region pages show
+  the last hour's arrivals, the share on time and the delay rerouting saved.
+
 ### How incidents, holds and reroutes behave
 
 - A train already on a section that floods or fails **stops where it is** and

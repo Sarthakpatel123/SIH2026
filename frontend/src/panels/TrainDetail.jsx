@@ -3,7 +3,7 @@ import { api } from "../api";
 import StationPicker from "../components/StationPicker";
 import { trainWhere } from "./Fleet";
 import {
-  fmtDuration, fmtKm, fmtNum, onSection, stationName, trainStatusText, trainTypeLabel, zoneName,
+  fmtClock, fmtDuration, fmtKm, fmtNum, onSection, stationName, stopsAhead, trainStatusText, trainTypeLabel, zoneName,
 } from "../lib/network";
 import { zonesAhead } from "../lib/zones";
 
@@ -19,29 +19,33 @@ export default function TrainDetail({ train, topo, act, pick, focusOn }) {
   const idx = train.route_idx || 0;
   const held = train.manual_hold || train.status === "held";
 
-  const upcoming = [];
+  // Distance to every station still ahead, then the timetabled stops among them.
+  const kmTo = new Map();
   let km = 0;
   for (let k = idx; k < route.length - 1; k++) {
     const e = topo.edgeBetween(route[k], route[k + 1]);
     km += e ? e.length * (k === idx && onSection(train) ? 1 - train.progress : 1) : 0;
-    if (upcoming.length < 6) upcoming.push({ id: route[k + 1], km });
+    if (!kmTo.has(route[k + 1])) kmTo.set(route[k + 1], km);
   }
+  const stops = stopsAhead(train).filter((s) => s.id !== route[0] || !train.started);
+  const upcoming = stops.slice(0, 6).map((s) => ({ ...s, km: kmTo.get(s.id) ?? 0 }));
   const tone = held ? "is-danger" : train.status === "waiting" ? "is-caution" : "";
   const zones = topo.zones?.length ? zonesAhead(train, topo).filter((z) => topo.zoneByCode.has(z)) : [];
 
   return (
     <div className="detail">
       <header className="train-head">
-        <p className="train-type"><i className={`dot dot-${train.type}`} aria-hidden="true" />{trainTypeLabel(train.type)} train</p>
+        <p className="train-type"><i className={`dot dot-${train.type}`} aria-hidden="true" />{train.cls || `${trainTypeLabel(train.type)} train`}</p>
         <h2 className="train-title">{serviceTitle(train.service_id || train.id)}</h2>
         <p className="train-od">{stationName(topo, route[0])} to {stationName(topo, route[route.length - 1])}</p>
       </header>
 
       <dl className="facts">
-        <dt>Status</dt><dd className={tone}>{train.started ? trainStatusText(train) : "Not yet departed"}</dd>
+        <dt>Status</dt><dd className={tone}>{train.started ? trainStatusText(train) : `Departs ${fmtClock(train.dep_at)}`}</dd>
         <dt>Position</dt><dd>{trainWhere(train, topo)}</dd>
+        {train.started && (<><dt>Speed</dt><dd>{train.kmh > 0 ? `${Math.round(train.kmh)} km/h` : "Standing"}{train.vmax ? `, top speed ${train.vmax} km/h` : ""}</dd></>)}
         <dt>Delay</dt><dd>{train.delay > 0.5 ? fmtDuration(train.delay) : "On time"}</dd>
-        <dt>Still to run</dt><dd>{fmtKm(km)}, {Math.max(0, route.length - 1 - idx)} stops</dd>
+        <dt>Still to run</dt><dd>{fmtKm(km)}, {stops.length} {stops.length === 1 ? "stop" : "stops"}{train.stops_all ? "" : `, passing ${Math.max(0, route.length - 1 - idx - stops.length)} stations`}</dd>
         {train.type === "freight" && train.cargo && (<><dt>Load</dt><dd>{fmtNum(train.quantity)} t of {train.cargo.toLowerCase()}</dd></>)}
         {train.rerouted && (<><dt>Route</dt><dd>Diverted around a blocked or congested section</dd></>)}
         {zones.length > 0 && (
@@ -83,6 +87,10 @@ export default function TrainDetail({ train, topo, act, pick, focusOn }) {
             {upcoming.map((s) => (
               <li key={s.id}>
                 <button type="button" className="link-btn" onClick={() => pick({ type: "station", id: s.id })}>{stationName(topo, s.id)}</button>
+                <span className="stop-times">
+                  <span className="muted">{fmtClock(s.due)}</span>
+                  {s.late >= 1 && <span className="is-caution"> exp. {fmtClock(s.expected)}</span>}
+                </span>
                 <span className="muted">{fmtKm(s.km)}</span>
               </li>
             ))}

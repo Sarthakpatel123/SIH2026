@@ -264,8 +264,10 @@ def _build_seed():
             if not route or len(route) < 2:
                 missing.append("-".join(codes))
                 continue
+            # The listed stations are where trains that do not stop everywhere call.
+            calls = [_by_ref[c] for c in codes if c in _by_ref]
             spec = {"id": f"{prefix}-{'P' if kind == 'passenger' else 'F'}{i:02d}", "service_id": service,
-                    "type": kind, "route": route, "speed": speed, "dep_tick": dep}
+                    "type": kind, "route": route, "speed": speed, "dep_tick": dep, "calls": calls}
             if service in _CARGO:
                 spec["cargo"], spec["quantity"] = _CARGO[service]
             seed.append(spec)

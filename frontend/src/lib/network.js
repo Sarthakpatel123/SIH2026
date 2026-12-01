@@ -127,6 +127,8 @@ export function indexTopology(raw) {
     regions,
     regionByCode,
     stationsByRegion,
+    /** Ready-made demos by "zone:NCR" / "region:mumbai": { title, text, incident }. */
+    demos: raw.demos || {},
     edgeRegion,
     /** Zone or region facts by selection, e.g. { type: "region", id: "mumbai" }. */
     area(sel) {
@@ -256,6 +258,26 @@ export function trainStatusText(t) {
     case "completed": return "Completed";
     default: return t.status || "";
   }
+}
+
+/** "Flood", "Track failure" or "Speed limit 60 km/h" for an incident. */
+export function incidentLabel(d) {
+  if (d?.incident_type === "speed_restriction") return `Speed limit ${Math.round(d.limit_kmh)} km/h`;
+  return d?.incident_type === "flood" ? "Flood" : "Track failure";
+}
+
+/** A train's timetabled stops still ahead: station, due time and expected
+ *  time (due plus the time it has lost since the timetable was drawn up). */
+export function stopsAhead(train) {
+  const sched = train.sched || [];
+  const route = train.route || [];
+  const idx = train.route_idx || 0;
+  const late = Math.max(0, (train.delay || 0) - (train.sched_delay || 0));
+  const ahead = new Set(route.slice(idx + ((train.progress || 0) > 0 || train.started ? 1 : 0)));
+  if (!train.started) ahead.add(route[0]);
+  return sched
+    .filter(([id]) => ahead.has(id))
+    .map(([id, due]) => ({ id, due, expected: due + late, late }));
 }
 
 export function stationName(topo, id) {

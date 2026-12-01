@@ -1556,3 +1556,11 @@ h3 {
     transition: none;
   }
 }
+
+/* Demo scenarios on the zone and region pages */
+.demo-block p { margin: 0 0 0.5rem; }
+.demo-status { font-weight: 600; }
+.demo-status.is-caution { color: var(--caution, #b26b00); }
+.demo-status.is-danger { color: var(--danger, #c62828); }
+.stop-times { margin-left: auto; padding-right: 0.5rem; white-space: nowrap; }
+.incident-marker.is-caution { filter: hue-rotate(35deg) saturate(1.2); }

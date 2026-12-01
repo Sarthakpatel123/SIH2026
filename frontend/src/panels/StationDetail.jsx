@@ -1,5 +1,5 @@
 import Nameboard from "../components/Nameboard";
-import { fmtKm, stationName, zoneName } from "../lib/network";
+import { fmtClock, fmtKm, stationName, stopsAhead, zoneName } from "../lib/network";
 
 export default function StationDetail({ station, topo, live, pick, planFrom, planTo }) {
   const neighbours = [...(topo.neighbours.get(station.id) || [])].sort((a, b) => a.edge.length - b.edge.length);
@@ -8,12 +8,19 @@ export default function StationDetail({ station, topo, live, pick, planFrom, pla
   const atPlatform = (live?.platform_occupancy?.[station.id] || [])
     .map((id) => trains.find((t) => t.id === id))
     .filter(Boolean);
-  const heading = trains
+  // Arrivals board: trains calling here with their timetabled and expected
+  // times, soonest first, then trains that will pass through without stopping.
+  const arrivals = trains
     .filter((t) => t.status !== "completed" && !atPlatform.includes(t))
-    .map((t) => ({ t, stops: (t.route || []).indexOf(station.id, (t.route_idx || 0) + 1) - (t.route_idx || 0) }))
-    .filter((x) => x.stops > 0)
-    .sort((a, b) => a.stops - b.stops)
-    .slice(0, 6);
+    .map((t) => {
+      const stop = stopsAhead(t).find((s) => s.id === station.id);
+      if (stop) return { t, ...stop };
+      const at = (t.route || []).indexOf(station.id, (t.route_idx || 0) + 1);
+      return at > 0 ? { t, passes: at - (t.route_idx || 0) } : null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => (a.expected ?? Infinity) - (b.expected ?? Infinity) || (a.passes ?? 0) - (b.passes ?? 0))
+    .slice(0, 8);
 
   return (
     <div className="detail">
@@ -71,16 +78,23 @@ export default function StationDetail({ station, topo, live, pick, planFrom, pla
         </ul>
       )}
 
-      {heading.length > 0 && (
+      {arrivals.length > 0 && (
         <>
-          <h3>Trains heading here</h3>
-          <ul className="link-list">
-            {heading.map(({ t, stops }) => (
-              <li key={t.id}>
-                <button type="button" className="link-btn" onClick={() => pick({ type: "train", id: t.id })}>
-                  <i className={`dot dot-${t.type}`} aria-hidden="true" />{t.service_id || t.id}
+          <h3>Arrivals</h3>
+          <ul className="link-list arrivals">
+            {arrivals.map((a) => (
+              <li key={a.t.id}>
+                <button type="button" className="link-btn" onClick={() => pick({ type: "train", id: a.t.id })}>
+                  <i className={`dot dot-${a.t.type}`} aria-hidden="true" />{a.t.service_id || a.t.id}
                 </button>
-                <span className="muted">{stops} stop{stops > 1 ? "s" : ""} away</span>
+                {a.passes ? (
+                  <span className="muted">passes through</span>
+                ) : (
+                  <span>
+                    <span className="muted">due {fmtClock(a.due)}</span>
+                    {a.late >= 1 && <span className="is-caution"> exp. {fmtClock(a.expected)}</span>}
+                  </span>
+                )}
               </li>
             ))}
           </ul>

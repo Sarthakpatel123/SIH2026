@@ -13,13 +13,12 @@ from websockets.exceptions import ConnectionClosed
 from .simulation import SimulationEngine
 from .network import fmt_clock
 from .optimizer import what_if_compare, what_if_forks
+from .demos import DEMOS
 from .network_catalog import SERVERS_REGISTRY, DEFAULT_SERVER_ID, GEO_SERVER_IDS, list_servers_info
 from .network_india_full import INDIA_FULL_REGIONS, TIMETABLE_ZONES
 from .zones import zone_summaries
 from .schemas import (
-    RunRequest, SpeedRequest, OptimizerRequest, DisasterRequest,
-    FreightOrderRequest, WhatIfRequest, HoldRequest, RouteRequest, TrackControlRequest,
-    ServerSelectRequest,
+    RunRequest, SpeedRequest, OptimizerRequest, DisasterRequest, FreightOrderRequest, WhatIfRequest, HoldRequest, RouteRequest, TrackControlRequest, ServerSelectRequest, DemoRequest,
 )
 
 app = FastAPI(title="Rail-Twin API")
@@ -218,11 +217,15 @@ def _topology_for(server_id: str) -> Dict:
             # Zone and region facts for their pages (empty for the synthetic demo networks).
             "zones": zone_summaries(eng.stations, eng.edges, TIMETABLE_ZONES),
             "regions": INDIA_FULL_REGIONS if eng.server_id == DEFAULT_SERVER_ID else [],
+            # Ready-made demos for the zone and region pages, by "zone:NCR" / "region:mumbai".
+            "demos": ({key: {"title": d["title"], "text": d["text"], "incident": d["incident"]["label"]}
+                       for key, d in DEMOS.items()} if eng.server_id == DEFAULT_SERVER_ID else {}),
             "stations": [s.to_dict() for s in eng.stations],
             "edges": [
                 {
                     "id": e.id, "from_id": e.from_id, "to_id": e.to_id, "length": e.length,
                     "capacity": e.capacity, "freight_only": e.freight_only, "max_load": e.max_load,
+                    "vmax": e.vmax, "auto_signal": e.auto_signal,
                     "geometry": e.geometry or [], "geometry_source": e.geometry_source,
                 }
                 for e in eng.edges
@@ -265,7 +268,9 @@ def _train_live_dict(t, with_route: bool = True) -> dict:
     d = t.to_dict()
     d.pop("base_route", None)  # static working pattern; route already carries the live path
     if not with_route:
-        d.pop("route", None)
+        # Stops and timetable change only with the route, so they travel with it.
+        for key in ("route", "calls", "sched"):
+            d.pop(key, None)
     return d
 
 
@@ -329,7 +334,7 @@ def _state_dynamic_payload(eng, full: bool = True, broadcast: bool = False) -> d
         # Only locked junctions / occupied platforms are sent (absent = clear);
         # listing every one of India's 9k stations made each tick ~400 KB.
         "junction_signal": {sid: True for sid in getattr(eng, "junction_station_ids", [])
-                            if eng.junction_locks.get(sid, 0) > eng.tick_count},
+                            if eng.junction_locks.get(sid, 0) > eng.sim_time},
         "trains": live_trains,
         "service_stats": {
             "completed_workings": sum(t.completed_services for t in eng.trains),
@@ -339,7 +344,12 @@ def _state_dynamic_payload(eng, full: bool = True, broadcast: bool = False) -> d
         },
         "platform_occupancy": {sid: sorted(ids) for sid, ids in eng.platform_occupancy.items() if ids},
         "events": eng.events[-40:],
-        "edges_live": [{"id": e.id, "blocked": e.blocked, "incident_type": e.incident_type, "occupied_by": e.occupied_by, "freight_load": e.freight_load} for e in eng.edges if e.blocked or e.occupied_by or e.freight_load],
+        "edges_live": [{"id": e.id, "blocked": e.blocked, "incident_type": e.incident_type, "caution": e.caution, "occupied_by": e.occupied_by, "freight_load": e.freight_load} for e in eng.edges if e.blocked or e.caution or e.occupied_by or e.freight_load],
+        # Demo running, if any, and its incident still to come.
+        "demo": eng.demo,
+        "scheduled": [{"at": x["at"], "label": x["label"]} for x in eng.scheduled_incidents],
+        # Last hour's arrivals, on-time share and delay saved, per zone and region.
+        "area_stats": eng.area_stats(),
     }
 
 async def _broadcast_state_snapshot(eng):
@@ -526,10 +536,21 @@ async def track_control(req: TrackControlRequest):
     if not edge_ids:
         return {"ok": False, "error": "No edge_id(s) provided"}
     if len(edge_ids) > 1:
-        result = engine.control_track_multi(edge_ids, req.action, req.duration_min)
+        result = engine.control_track_multi(edge_ids, req.action, req.duration_min, req.limit_kmh)
     else:
-        result = engine.control_track(edge_ids[0], req.action, req.duration_min)
+        result = engine.control_track(edge_ids[0], req.action, req.duration_min, req.limit_kmh)
     await _broadcast_state_snapshot(engine)
+    return result
+
+
+@app.post("/api/demo")
+async def start_demo(req: DemoRequest):
+    """Reset and run up to a busy moment, then play the area's scripted
+    incident (demos.py). Takes a couple of seconds of simulated warm-up."""
+    engine = get_active_engine()
+    result = engine.start_demo(req.area_type, req.area_id)
+    if result.get("ok"):
+        await _broadcast_state_snapshot(engine)
     return result
 
 

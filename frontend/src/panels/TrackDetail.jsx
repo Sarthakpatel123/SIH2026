@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import WhatIf from "./WhatIf";
-import { edgeName, fmtClock, fmtDuration, fmtKm, fmtNum, stationName } from "../lib/network";
+import { edgeName, fmtClock, fmtDuration, fmtKm, fmtNum, incidentLabel, stationName } from "../lib/network";
 
 export default function TrackDetail({ edge, topo, live, act, pick }) {
   const [duration, setDuration] = useState(42);
@@ -12,6 +12,7 @@ export default function TrackDetail({ edge, topo, live, act, pick }) {
   const LINES = ["Single line", "Single line", "Double line", "Triple line", "Quadruple line"];
   const kind = edge.freight_only ? "Dedicated freight corridor" : LINES[Math.min(4, Math.max(1, edge.capacity))];
   const name = edgeName(topo, edge);
+  const restricted = incident?.incident_type === "speed_restriction";
 
   return (
     <div className="detail">
@@ -24,10 +25,12 @@ export default function TrackDetail({ edge, topo, live, act, pick }) {
         <p className="muted">{kind}, {fmtKm(edge.length)}</p>
       </header>
 
-      <p className={`status-line ${incident ? "is-danger" : "is-clear"}`}>
-        {incident
-          ? `${incident.incident_type === "flood" ? "Flooded" : "Track failure"}. Blocked until ${fmtClock(incident.clear_at)}.`
-          : "Clear for traffic."}
+      <p className={`status-line ${!incident ? "is-clear" : restricted ? "is-caution" : "is-danger"}`}>
+        {!incident
+          ? "Clear for traffic."
+          : restricted
+            ? `${incidentLabel(incident)} until ${fmtClock(incident.clear_at)}. Trains keep running, more slowly.`
+            : `${incident.incident_type === "flood" ? "Flooded" : "Track failure"}. Blocked until ${fmtClock(incident.clear_at)}.`}
       </p>
 
       <dl className="facts">
@@ -40,18 +43,27 @@ export default function TrackDetail({ edge, topo, live, act, pick }) {
             </span>
           ))}
         </dd>
-        <dt>Capacity</dt><dd>{edge.capacity} train{edge.capacity > 1 ? "s" : ""} at a time</dd>
+        {edge.vmax > 0 && (<><dt>Line speed</dt><dd>{edge.vmax} km/h</dd></>)}
+        <dt>Signalling</dt>
+        <dd>
+          {edge.capacity <= 1
+            ? "One train at a time in either direction"
+            : edge.auto_signal
+              ? `Automatic: trains follow each other a block apart, ${Math.max(1, Math.floor(edge.capacity / 2))} track${edge.capacity >= 4 ? "s" : ""} each way`
+              : `Absolute block: one train per track, ${Math.max(1, Math.floor(edge.capacity / 2))} track${edge.capacity >= 4 ? "s" : ""} each way`}
+        </dd>
         {edge.max_load > 0 && (<><dt>Freight load</dt><dd>{fmtNum(liveEdge?.freight_load || 0)} of {fmtNum(edge.max_load)} t</dd></>)}
         {edge.geometry_source === "osm_gap_bridged" && (
           <><dt>Map data</dt><dd>Crosses a gap in OpenStreetMap that the network builder closed</dd></>
         )}
       </dl>
 
-      <h3>Close this section</h3>
+      <h3>Close or restrict this section</h3>
       {incident ? (
         <div className="actions">
-          <button type="button" className="btn btn-clear" onClick={() => act(() => api.trackControl(edge.id, "clear"), `Reopened ${name}.`)}>
-            Reopen section
+          <button type="button" className="btn btn-clear"
+            onClick={() => act(() => api.trackControl(edge.id, "clear"), restricted ? `Lifted the speed limit on ${name}.` : `Reopened ${name}.`)}>
+            {restricted ? "Lift speed limit" : "Reopen section"}
           </button>
         </div>
       ) : (
@@ -71,6 +83,15 @@ export default function TrackDetail({ edge, topo, live, act, pick }) {
               onClick={() => act(() => api.trackControl(edge.id, "track_failure", duration), `Track failure on ${name} for ${fmtDuration(duration)}.`)}>
               Fail section
             </button>
+          </div>
+          <p className="muted">Or keep it open at a lower speed, as for fog, heavy rain or track work:</p>
+          <div className="actions">
+            {[30, 60].map((kmh) => (
+              <button key={kmh} type="button" className="btn"
+                onClick={() => act(() => api.trackControl(edge.id, "restrict", duration, kmh), `${name} limited to ${kmh} km/h for ${fmtDuration(duration)}.`)}>
+                Limit to {kmh} km/h
+              </button>
+            ))}
           </div>
         </>
       )}

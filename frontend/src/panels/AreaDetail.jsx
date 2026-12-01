@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { api } from "../api";
 import { TrainRow } from "./Fleet";
-import { edgeName, fmtClock, fmtDuration, fmtKm, fmtNum, stationName, zoneName } from "../lib/network";
+import { edgeName, fmtClock, fmtDuration, fmtKm, fmtNum, stationName, zoneName, incidentLabel } from "../lib/network";
 import { areaTrains, busiestSection, edgeTouchesArea } from "../lib/zones";
 
 const KIND = { hub: "Major station", junction: "Junction", city: "Station", yard: "Yard", depot: "Depot" };
@@ -52,6 +52,18 @@ function ZoneLinks({ codes, pick }) {
   );
 }
 
+/** Where a running demo stands: its incident still to come, under way, or over. */
+function DemoStatus({ demo, live }) {
+  const pending = (live?.scheduled || []).length > 0;
+  const active = (live?.disasters || []).some((d) => d.active && d.edge_id === demo.edge_id);
+  const mins = Math.max(0, Math.round(demo.incident_at - (live?.sim_time || 0)));
+  let text;
+  if (pending) text = `At ${fmtClock(demo.incident_at)}, in ${mins} min: ${demo.incident}.`;
+  else if (active) text = `Since ${fmtClock(demo.incident_at)}: ${demo.incident}.`;
+  else text = `The incident is over; trains are recovering. ${demo.incident} at ${fmtClock(demo.incident_at)}.`;
+  return <p className={`demo-status ${active ? "is-danger" : pending ? "is-caution" : ""}`} aria-live="polite">{text}</p>;
+}
+
 /** The page for a railway zone ({ type: "zone" }) or a simulation region ({ type: "region" }). */
 export default function AreaDetail({ type, area, topo, live, pick, focusOn, act }) {
   const [view, setView] = useState("trains");
@@ -75,6 +87,16 @@ export default function AreaDetail({ type, area, topo, live, pick, focusOn, act 
   const delay = now.reduce((sum, t) => sum + (t.delay || 0), 0);
   const freight = now.filter((t) => t.type === "freight").length;
   const busiestName = busiest ? edgeName(topo, busiest.edge) : "";
+  const stats = live?.area_stats?.[`${type}:${area.code}`];
+  const demo = topo.demos?.[`${type}:${area.code}`];
+  const liveDemo = live?.demo?.area?.type === type && live?.demo?.area?.id === area.code ? live.demo : null;
+  const [starting, setStarting] = useState(false);
+  const startDemo = async () => {
+    setStarting(true);
+    const r = await act(() => api.startDemo(type, area.code), `Demo started: ${demo.title}.`);
+    setStarting(false);
+    if (r) focusOn(ref);
+  };
 
   return (
     <div className="detail zone-page">
@@ -118,19 +140,45 @@ export default function AreaDetail({ type, area, topo, live, pick, focusOn, act 
         )}
       </header>
 
+      {demo && (
+        <section className="block demo-block">
+          <h3>Demo: {demo.title}</h3>
+          <p className="muted">{demo.text}</p>
+          {liveDemo && <DemoStatus demo={liveDemo} live={live} />}
+          <div className="actions">
+            <button type="button" className="btn btn-primary" onClick={startDemo} disabled={starting}>
+              {starting ? "Setting up the demo…" : liveDemo ? "Restart demo" : "Start demo"}
+            </button>
+          </div>
+          {!liveDemo && <p className="muted zone-note">Starting it resets the simulation and runs it to a busy moment first.</p>}
+        </section>
+      )}
+
       <section className="block zone-now">
         <h3>In the {isRegion ? "region" : "zone"} now</h3>
         <div className="figures">
           <div className="figure"><b>{now.length}</b><span>trains</span></div>
           <div className={`figure ${waiting ? "is-caution" : ""}`}><b>{waiting}</b><span>waiting</span></div>
           <div className={`figure ${held ? "is-danger" : ""}`}><b>{held}</b><span>held</span></div>
-          <div className={`figure ${incidents.length ? "is-danger" : ""}`}><b>{incidents.length}</b><span>blocked</span></div>
+          <div className={`figure ${incidents.length ? "is-danger" : ""}`}><b>{incidents.length}</b><span>incidents</span></div>
         </div>
         <p className="kpi-line">
           Delay here <b>{fmtDuration(delay)}</b>
           <span className="kpi-sep" aria-hidden="true" />
           Freight <b>{freight}</b> of {now.length}
         </p>
+        {stats && (
+          <p className="kpi-line">
+            Last hour <b>{fmtNum(stats.arrivals)}</b> arrivals at stops,{" "}
+            <b>{stats.arrivals ? Math.round((stats.on_time * 100) / stats.arrivals) : 100}%</b> on time
+            {stats.saved_min > 0 && (
+              <>
+                <span className="kpi-sep" aria-hidden="true" />
+                Rerouting saved <b>{fmtDuration(stats.saved_min)}</b>
+              </>
+            )}
+          </p>
+        )}
         {live && !live.running && <p className="hint">The simulation is paused. Press Run to start the timetable.</p>}
         {!area.timetable && (
           <p className="muted zone-note">
@@ -150,13 +198,13 @@ export default function AreaDetail({ type, area, topo, live, pick, focusOn, act 
               const edge = topo.edgeById.get(d.edge_id);
               return (
                 <li key={d.edge_id}>
-                  <span className="incident-kind">{d.incident_type === "flood" ? "Flood" : "Track failure"}</span>
+                  <span className="incident-kind">{incidentLabel(d)}</span>
                   <button type="button" className="link-btn" onClick={() => pick({ type: "edge", id: d.edge_id })}>
                     {edgeName(topo, edge)}
                   </button>
-                  <span className="muted">reopens at {fmtClock(d.clear_at)}</span>
-                  <button type="button" className="btn btn-small" onClick={() => act(() => api.trackControl(d.edge_id, "clear"), "Section reopened.")}>
-                    Reopen
+                  <span className="muted">{d.incident_type === "speed_restriction" ? "until" : "reopens at"} {fmtClock(d.clear_at)}</span>
+                  <button type="button" className="btn btn-small" onClick={() => act(() => api.trackControl(d.edge_id, "clear"), d.incident_type === "speed_restriction" ? "Speed limit lifted." : "Section reopened.")}>
+                    {d.incident_type === "speed_restriction" ? "Lift" : "Reopen"}
                   </button>
                 </li>
               );

@@ -116,6 +116,7 @@ def what_if_forks(engine) -> Dict[tuple, object]:
         for closed in (False, True):
             fork = engine.fork()
             fork.optimization_on = routing
+            fork.SUBSTEP_MIN = 1.0  # minute steps: half the work, close enough for a forecast
             forks[(routing, closed)] = fork
     return forks
 

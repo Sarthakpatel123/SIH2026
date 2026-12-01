@@ -95,6 +95,17 @@ MIN_TRACKS = [
     (["LKO", "BBK", "AYC"], 2),
 ]
 
+# Line speed limits that differ from the general rule (130 km/h on double
+# lines, 100 on single lines, the freight corridors and suburban Mumbai):
+# (from, to, km/h, what it is). The ghats are steep and curved; the Delhi -
+# Agra line is cleared for 160 km/h (Gatimaan Express, Vande Bharat).
+SPEED_SECTIONS = [
+    ("KSRA", "IGP", 40, "Thal ghat"),
+    ("KJT", "LNL", 40, "Bhor ghat"),
+    ("NZM", "AGC", 160, "Delhi - Agra, 160 km/h"),
+    ("SVDK", "BAHL", 100, "Katra - Banihal, the Chenab bridge line"),
+]
+
 
 def assign_regions(stations, route_via, by_ref) -> dict:
     """Mark every station on a region's lines with that region, apply the

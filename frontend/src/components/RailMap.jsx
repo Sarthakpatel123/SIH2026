@@ -2,9 +2,7 @@ import { useEffect, useRef } from "react";
 import maplibregl from "maplibre-gl";
 import { buildMapStyle } from "../lib/mapStyle";
 import { PALETTE } from "../lib/palette";
-import {
-  trainCoords, remainingRouteEdges, boundsOfEdges, edgeMidpoint, edgeName, trainTypeLabel,
-} from "../lib/network";
+import { trainCoords, remainingRouteEdges, boundsOfEdges, edgeMidpoint, edgeName, trainTypeLabel, incidentLabel } from "../lib/network";
 import { isInArea } from "../lib/zones";
 
 // "zone=NCR" / "region=mumbai" -> { type, id }; "" -> null.
@@ -103,6 +101,8 @@ function installLayers(map, theme) {
     paint: { "line-color": p.route, "line-width": width(2.8), "line-opacity": stateOpacity("route", 0.9) } });
   map.addLayer({ id: "rail-occupied", type: "line", source: "tracks", layout: round,
     paint: { "line-color": p.railOccupied, "line-width": width(2), "line-opacity": stateOpacity("occupied", 1) } });
+  map.addLayer({ id: "rail-restricted", type: "line", source: "tracks",
+    paint: { "line-color": p.waiting, "line-width": width(3), "line-dasharray": [0.5, 0.8], "line-opacity": stateOpacity("restricted", 1) } });
   map.addLayer({ id: "rail-blocked", type: "line", source: "tracks",
     paint: { "line-color": p.blocked, "line-width": width(3.4), "line-dasharray": [1.1, 0.7], "line-opacity": stateOpacity("blocked", 1) } });
   map.addLayer({ id: "rail-hit", type: "line", source: "tracks", paint: { "line-color": "#000", "line-width": 14, "line-opacity": 0 } });
@@ -204,10 +204,10 @@ export default function RailMap({ topo, live, selection, onSelect, theme, showRe
     const next = new Map();
     for (const el of l?.edges_live || []) {
       const i = t.edgeIndex.get(el.id);
-      if (i !== undefined) next.set(i, { blocked: !!el.blocked, occupied: (el.occupied_by || []).length > 0 });
+      if (i !== undefined) next.set(i, { blocked: !!el.blocked, restricted: !el.blocked && el.caution > 0, occupied: (el.occupied_by || []).length > 0 });
     }
     for (const i of st.current.edgeStates.keys()) {
-      if (!next.has(i)) map.setFeatureState({ source: "tracks", id: i }, { blocked: false, occupied: false });
+      if (!next.has(i)) map.setFeatureState({ source: "tracks", id: i }, { blocked: false, restricted: false, occupied: false });
     }
     for (const [i, s] of next) map.setFeatureState({ source: "tracks", id: i }, s);
     st.current.edgeStates = next;
@@ -216,18 +216,18 @@ export default function RailMap({ topo, live, selection, onSelect, theme, showRe
     const active = new Map();
     for (const d of l?.disasters || []) {
       const edge = t.edgeById.get(d.edge_id);
-      if (d.active && edge) active.set(edge.id, { edge, type: d.incident_type });
+      if (d.active && edge) active.set(edge.id, { edge, d });
     }
     for (const [id, marker] of st.current.incidents) {
       if (!active.has(id)) { marker.remove(); st.current.incidents.delete(id); }
     }
-    for (const [id, { edge, type }] of active) {
+    for (const [id, { edge, d }] of active) {
       if (st.current.incidents.has(id)) continue;
       const mid = edgeMidpoint(edge, t);
       if (!mid) continue;
       const el = document.createElement("div");
-      el.className = "incident-marker";
-      el.title = `${type === "flood" ? "Flood" : "Track failure"}: ${edgeName(t, edge)}`;
+      el.className = d.incident_type === "speed_restriction" ? "incident-marker is-caution" : "incident-marker";
+      el.title = `${incidentLabel(d)}: ${edgeName(t, edge)}`;
       const marker = new maplibregl.Marker({ element: el }).setLngLat(mid).addTo(map);
       st.current.incidents.set(id, marker);
     }

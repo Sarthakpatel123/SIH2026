@@ -29,8 +29,14 @@ class DisasterRequest(BaseModel):
 class TrackControlRequest(BaseModel):
     edge_id: Optional[str] = None
     edge_ids: Optional[List[str]] = None  # set this (2+ ids) to act on several tracks at once
-    action: str
+    action: str  # flood | track_failure | restrict | clear
     duration_min: float = Field(42, gt=0, le=1440)
+    limit_kmh: Optional[float] = Field(None, ge=10, le=160)  # for action "restrict"
+
+
+class DemoRequest(BaseModel):
+    area_type: str = Field(pattern="^(zone|region)$")
+    area_id: str = Field(min_length=1, max_length=40)
 
 
 class FreightOrderRequest(BaseModel):

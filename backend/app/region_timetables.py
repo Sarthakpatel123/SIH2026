@@ -5,6 +5,8 @@ minute, departure tick). Numbered services are real trains on their real
 routes; services named after their two ends (e.g. "CSMT-KSRA LOCAL") are
 representative suburban, local and freight workings. Departures are
 compressed into the first hour or two so each region fills up quickly.
+The listed stations are also the stops of trains that do not call
+everywhere (expresses, fast locals); see simulation.TRAIN_CLASSES.
 """
 
 JAMMU = [
@@ -48,8 +50,9 @@ MUMBAI = [
     ("BVI-CCG LOCAL", "passenger", ["BVI", "ADH", "CCG"], 1.0, 7),
     ("CCG-ADH LOCAL", "passenger", ["CCG", "DR", "ADH"], 1.0, 12),
     ("ADH-CCG LOCAL", "passenger", ["ADH", "DR", "CCG"], 1.0, 13),
-    ("CCG-VR LOCAL", "passenger", ["CCG", "BVI", "VR"], 1.0, 20),
-    ("VR-CCG LOCAL", "passenger", ["VR", "BVI", "CCG"], 1.0, 21),
+    # Fast locals call only at the fast-line stations listed.
+    ("CCG-VR FAST LOCAL", "passenger", ["CCG", "MMCT", "DR", "BA", "ADH", "BVI", "BYR", "BSR", "NSP", "VR"], 1.0, 20),
+    ("VR-CCG FAST LOCAL", "passenger", ["VR", "NSP", "BSR", "BYR", "BVI", "ADH", "BA", "DR", "MMCT", "CCG"], 1.0, 21),
     # Central line
     ("CSMT-KYN LOCAL", "passenger", ["CSMT", "DR", "TNA", "KYN"], 1.0, 2),
     ("KYN-CSMT LOCAL", "passenger", ["KYN", "TNA", "DR", "CSMT"], 1.0, 3),
@@ -61,8 +64,8 @@ MUMBAI = [
     ("TNA-CSMT LOCAL", "passenger", ["TNA", "CLA", "DR", "CSMT"], 1.0, 15),
     ("KJT-KHPI LOCAL", "passenger", ["KJT", "KHPI"], 0.9, 16),
     ("KHPI-KJT LOCAL", "passenger", ["KHPI", "KJT"], 0.9, 17),
-    ("CSMT-KYN LOCAL", "passenger", ["CSMT", "DR", "TNA", "KYN"], 1.0, 22),
-    ("KYN-CSMT LOCAL", "passenger", ["KYN", "TNA", "DR", "CSMT"], 1.0, 23),
+    ("CSMT-KYN FAST LOCAL", "passenger", ["CSMT", "BY", "DR", "GC", "TNA", "DI", "KYN"], 1.0, 22),
+    ("KYN-CSMT FAST LOCAL", "passenger", ["KYN", "DI", "TNA", "GC", "DR", "BY", "CSMT"], 1.0, 23),
     # Harbour and Trans-Harbour lines
     ("CSMT-PNVL LOCAL", "passenger", ["CSMT", "VDLR", "VSH", "PNVL"], 1.0, 4),
     ("PNVL-CSMT LOCAL", "passenger", ["PNVL", "VSH", "VDLR", "CSMT"], 1.0, 5),

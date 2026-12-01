@@ -21,6 +21,8 @@ from .network import (
     JUNCTION_STATION_IDS, compute_junction_ids,
 )
 from .optimizer import resolve_network_tick
+from .regions import SPEED_SECTIONS
+from .demos import DEMOS
 
 
 def _km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
@@ -35,11 +37,42 @@ def _km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
 # again -- boarding/alighting for passenger services, longer for freight
 # (shunting, load checks), effectively none for emergency traffic which gets
 # waved through. This is physically enforced in step(), not just a solver hint.
-MIN_DWELL_TICKS = {"passenger": 1, "freight": 2, "emergency": 0}
+MIN_DWELL = {"passenger": 1.0, "freight": 2.0, "emergency": 0.0}  # minutes, demo networks
 ON_TIME_TOLERANCE_MIN = 15.0
-DEFAULT_DWELL_TICKS = 1
-TURNAROUND_TICKS = 6
-JUNCTION_LOCK_TICKS = 2
+DEFAULT_DWELL = 1.0
+TURNAROUND_MIN = 6.0
+
+# Kinds of train on the national network, picked by a word in the service
+# name: (word, label, top speed km/h, minutes at each stop, minutes lost
+# braking for a stop and accelerating away, turnaround minutes, where it
+# stops). "calls" = the stations its timetable lists; "all" = every
+# station; "major" = those plus the network's major stations on its way.
+TRAIN_CLASSES = [
+    ("GATIMAAN", "Gatimaan Express", 160, 2.0, 1.5, 20.0, "calls"),
+    ("VANDE BHARAT", "Vande Bharat", 160, 2.0, 1.0, 20.0, "calls"),
+    ("RAJDHANI", "Rajdhani", 130, 5.0, 1.5, 20.0, "calls"),
+    ("SHATABDI", "Shatabdi", 130, 2.0, 1.5, 20.0, "calls"),
+    ("DURONTO", "Duronto", 130, 5.0, 1.5, 20.0, "calls"),
+    ("TEJAS", "Tejas Express", 130, 2.0, 1.5, 20.0, "calls"),
+    ("FAST LOCAL", "Fast local", 100, 0.5, 0.6, 6.0, "calls"),
+    ("LOCAL", "Suburban local", 100, 0.5, 0.6, 6.0, "all"),
+    ("MEMU", "MEMU", 100, 1.0, 0.8, 10.0, "all"),
+    ("DEMU", "DEMU", 100, 1.0, 0.8, 10.0, "all"),
+    ("PASSENGER", "Passenger", 100, 1.0, 0.8, 10.0, "all"),
+]
+MAIL_EXPRESS_CLASS = ("Mail/Express", 110, 2.0, 1.5, 20.0, "major")
+FREIGHT_CLASS = ("Freight", 100, 0.0, 3.0, 20.0, "none")  # 75 km/h off the freight corridors
+RELIEF_CLASS = ("Relief train", 100, 0.0, 1.0, 5.0, "none")
+FREIGHT_LINE_KMH = 75.0
+# Trains average about 72% of the line or train top speed between stops
+# (acceleration, curves, signals, permanent restrictions). Calibrated so
+# the Kanpur Shatabdi takes about 5 h and the Mumbai Rajdhani about 16 h.
+# Suburban trains, with stations two or three km apart, rarely reach top
+# speed: a CSMT - Kalyan slow local takes about 1 h 25 min.
+RUNNING_FACTOR = 0.72
+CLASS_RUNNING = {"Suburban local": 0.5, "Fast local": 0.55, "MEMU": 0.55, "DEMU": 0.55, "Passenger": 0.55}
+LOCAL_SERVICE_WORDS = ("LOCAL", "MEMU", "DEMU", "EMU", "PASSENGER")
+JUNCTION_LOCK_MIN = 2.0
 
 TRAIN_SEED = [
     dict(id="P-101", type="passenger", route=["A","B","C","E","H"], speed=0.16, dep_tick=0),
@@ -60,17 +93,15 @@ from .network_catalog import get_server_spec, DEFAULT_SERVER_ID, list_servers_in
 def build_seed_trains(seed_specs: Optional[List[Dict]] = None,
                        edges: Optional[List[Edge]] = None,
                        start_clock: float = START_CLOCK_MIN) -> List[Train]:
+    """Trains from timetable data. The engine then sets each one's kind of
+    service, stops and timetable (SimulationEngine._prepare_train)."""
     specs = seed_specs if seed_specs is not None else TRAIN_SEED
-    train_edges = edges if edges is not None else fresh_edges()
     trains = [Train(**spec) for spec in specs]
     for tr in trains:
         tr.home_terminal = tr.route[0]
-    edge_lengths = {(e.from_id, e.to_id): e.length for e in train_edges}
-    edge_lengths.update({(e.to_id, e.from_id): e.length for e in train_edges})
-    for tr in trains:
-        travel = sum(edge_lengths.get((a, b), 0) / max(tr.speed, 0.01) for a, b in zip(tr.route, tr.route[1:]))
-        dwells = max(0, len(tr.route) - 2) * MIN_DWELL_TICKS.get(tr.type, DEFAULT_DWELL_TICKS)
-        tr.scheduled_arrival = start_clock + tr.dep_tick + travel + dwells
+        tr.dep_at = start_clock + tr.dep_tick
+        tr.dwell = MIN_DWELL.get(tr.type, DEFAULT_DWELL)
+        tr.turnaround = TURNAROUND_MIN
     return trains
 
 
@@ -98,6 +129,10 @@ class SimulationEngine:
         self.train_seed: List[Dict] = spec.train_seed
         self.trains: List[Train] = build_seed_trains(spec.train_seed, self.edges, spec.start_clock_min)
         self.junction_station_ids: Set[str] = compute_junction_ids(self.edges)
+        # Real coordinates mean the national network: real line speeds, kinds
+        # of train, stopping patterns and timetables (_setup_services).
+        self._geo: bool = any(s.lat or s.lng for s in self.stations[:200])
+        self._setup_services()
 
         self.tick_count: int = 0
         self.sim_time: float = spec.start_clock_min
@@ -117,9 +152,26 @@ class SimulationEngine:
         self._safety_logged: Set[str] = set()  # "train:section" safety stops already logged
         self._ahead_logged: Set[str] = set()   # "train:section" blocked-ahead notices already logged
         self._no_detour: Set[tuple] = set()    # (train, working, section) searched in vain since the last closure change
+        self.scheduled_incidents: List[Dict] = []  # demo incidents waiting for their moment
+        self.demo: Optional[Dict] = None           # the demo running, if any
+        self.arrivals_log: List[tuple] = []        # (minute, station, minutes late) for passenger stops
+        self.saved_log: List[tuple] = []           # (minute, station, minutes saved) by detours
         self._freight_cycle = self._timetabled_freight()
         self.routing_stats = {"route_requests": len(self.trains), "safe_routes": len(self.trains), "failed_routes": 0, "routes_calculated": len(self.trains), "successful_reroutes": 0, "failed_reroutes": 0, "manual_routes": 0}
         self._log(f"[{self.server_name}] Simulation initialized. {len(self.stations)} stations, {len(self.edges)} track segments, {len(self.trains)} scheduled services.", "info")
+
+    def _setup_services(self):
+        """Line speeds, and each train's kind of service, stops and timetable."""
+        if self._geo:
+            self._set_line_speeds()
+        self._seed_calls = {tr.id: list(tr.calls) for tr in self.trains}
+        # Major stations: the ends and listed stops of long-distance trains
+        # (not of locals, whose lists name suburban halts).
+        self._major = {s for tr in self.trains
+                       if tr.type == "passenger" and not any(w in tr.service_id.upper() for w in LOCAL_SERVICE_WORDS)
+                       for s in (*tr.calls, tr.route[0], tr.route[-1])}
+        for tr in self.trains:
+            self._prepare_train(tr)
 
     def _rebuild_edge_indexes(self):
         """Build constant-time lookups for the national graph.
@@ -246,6 +298,7 @@ class SimulationEngine:
         self._rebuild_edge_indexes()
         self.trains = build_seed_trains(self.train_seed, self.edges, self.start_clock_min)
         self.junction_station_ids = compute_junction_ids(self.edges)
+        self._setup_services()
         self.tick_count = 0
         self.sim_time = self.start_clock_min
         self.running = False
@@ -257,6 +310,10 @@ class SimulationEngine:
         self._safety_logged = set()
         self._ahead_logged = set()
         self._no_detour = set()
+        self.scheduled_incidents = []
+        self.demo = None
+        self.arrivals_log = []
+        self.saved_log = []
         self._freight_cycle = self._timetabled_freight()
         self.routing_stats = {"route_requests": len(self.trains), "safe_routes": len(self.trains), "failed_routes": 0, "routes_calculated": len(self.trains), "successful_reroutes": 0, "failed_reroutes": 0, "manual_routes": 0}
         self._log(f"[{self.server_name}] Simulation reset.", "info")
@@ -285,6 +342,13 @@ class SimulationEngine:
         clone.edges_factory = self.edges_factory
         clone.train_seed = self.train_seed
         clone.junction_station_ids = set(self.junction_station_ids)
+        clone._geo = self._geo
+        clone._seed_calls = self._seed_calls
+        clone._major = self._major
+        clone.scheduled_incidents = copy.deepcopy(self.scheduled_incidents)
+        clone.demo = self.demo
+        clone.arrivals_log = list(self.arrivals_log)
+        clone.saved_log = list(self.saved_log)
         # Copy only the mutable per-edge state; the (large, immutable) track
         # geometry is shared rather than deep-copied on every what-if run.
         clone.edges = []
@@ -392,10 +456,11 @@ class SimulationEngine:
         # (0.14 against 0.16 on the demo networks).
         relief = Train(id=f"{relief_prefix}-{300 + self._next_freight_seq}", type="emergency",
                        route=route, speed=round(0.875 * self._typical_speed("passenger"), 3),
-                       dep_tick=self.tick_count)
+                       dep_at=self.sim_time)
         relief.home_terminal = depot_id
         self._next_freight_seq += 1
         self.trains.append(relief)
+        self._prepare_train(relief)
         self.routing_stats["routes_calculated"] += 1
         self.routing_stats["route_requests"] += 1
         self.routing_stats["safe_routes"] += 1
@@ -407,20 +472,35 @@ class SimulationEngine:
             )
         return {"ok": True, "edge_id": edge_id, "incident_type": incident_type, "relief_train": relief.id}
 
-    def control_track_multi(self, edge_ids: List[str], action: str, duration_min: float = 42) -> Dict:
-        """Apply the same dispatcher action (block/flood/track_failure/clear)
+    def control_track_multi(self, edge_ids: List[str], action: str, duration_min: float = 42,
+                            limit_kmh: Optional[float] = None) -> Dict:
+        """Apply the same dispatcher action (flood/track_failure/restrict/clear)
         to several tracks in one call -- e.g. two simultaneous track failures
         entered together. Returns per-edge results plus an overall summary."""
-        results = [self.control_track(eid, action, duration_min) for eid in edge_ids]
+        results = [self.control_track(eid, action, duration_min, limit_kmh) for eid in edge_ids]
         ok = all(r.get("ok") for r in results)
         return {"ok": ok, "results": results}
 
-    def control_track(self, edge_id: str, action: str, duration_min: float = 42) -> Dict:
-        """Dispatcher infrastructure authority for the synthetic network."""
+    def control_track(self, edge_id: str, action: str, duration_min: float = 42,
+                      limit_kmh: Optional[float] = None) -> Dict:
+        """Dispatcher control of a section: close it (flood, track failure),
+        restrict its speed (fog, rain, track work), or return it to service."""
         edge = self._edge_by_id.get(edge_id)
         if edge is None:
             return {"ok": False, "error": f"Track {edge_id} not found"}
         action = action.lower().strip()
+        if action in {"restrict", "speed_restriction", "caution"}:
+            # A caution order: trains keep running, no faster than the limit.
+            if self._incident_already_active(edge_id):
+                return {"ok": False, "error": f"{edge_id} already has an active incident", "edge_id": edge_id}
+            limit = float(max(10.0, min(160.0, limit_kmh or 30.0)))
+            edge.caution = limit
+            edge.incident_type = "speed_restriction"
+            self.disasters.append({"active": True, "clear_at": self.sim_time + max(1, duration_min),
+                                   "edge_id": edge_id, "incident_type": "speed_restriction", "limit_kmh": limit})
+            self._log(f"⚠ SPEED RESTRICTION — {self._edge_label(edge_id)}: {limit:.0f} km/h "
+                      f"for {duration_min:.0f} min.", "critical")
+            return {"ok": True, "action": "speed_restriction", "edge_id": edge_id, "limit_kmh": limit}
         if action in {"block", "flood", "track_failure", "failure"}:
             incident_type = "flood" if action == "flood" else "track_failure"
             if self._incident_already_active(edge_id):
@@ -437,6 +517,7 @@ class SimulationEngine:
             return {"ok": True, "action": incident_type, "edge_id": edge_id}
         if action == "clear":
             edge.blocked = False
+            edge.caution = 0.0
             edge.incident_type = ""
             self.disasters = [d for d in self.disasters if d.get("edge_id") != edge_id]
             self._ahead_logged = {k for k in self._ahead_logged if not k.endswith(f":{edge_id}")}
@@ -510,7 +591,7 @@ class SimulationEngine:
             if self.optimization_on and not tr.manual_route and not tr.manual_hold:
                 outcome = self._divert_around(tr, edge, tr.route_idx, tr.route_idx)
                 if outcome == "diverted":
-                    tr.waiting_since_tick = 0
+                    tr.waiting_since = 0.0
                     tr.waiting_reason = ""
                     tr.status = "scheduled" if not tr.started else "waiting"
                     continue
@@ -527,8 +608,8 @@ class SimulationEngine:
                     )
                 tr.status = "waiting"
                 tr.waiting_reason = "blocked_ahead"
-                if tr.waiting_since_tick <= 0:
-                    tr.waiting_since_tick = self.tick_count
+                if tr.waiting_since <= 0:
+                    tr.waiting_since = self.sim_time
 
     def add_freight_order(self, origin: str, destination: str, cargo: str, quantity: float):
         """Spawns freight train(s) fulfilling a business shipment request.
@@ -612,7 +693,7 @@ class SimulationEngine:
         return train_id
 
     def _spawn_single_freight_working(self, path: List[str], cargo: str, quantity: float, dep_offset: int) -> str:
-        dep_tick = self.tick_count + dep_offset
+        dep_at = self.sim_time + dep_offset
         reusable = next((t for t in self.trains if t.type == "freight"
                          and t.status == "available"
                          and t.route[t.route_idx] == path[0]), None)
@@ -624,20 +705,22 @@ class SimulationEngine:
             reusable.service_id = self._next_working_number(reusable)
             reusable.status = "scheduled"
             reusable.started = False
-            reusable.dep_tick = dep_tick
+            reusable.dep_at = dep_at
             reusable.returning_home = False
             reusable.manual_route = False
             reusable.rerouted = False
             reusable.cargo = cargo
             reusable.quantity = quantity
+            self._prepare_train(reusable)
             train_id = reusable.id
         else:
             train_id = f"F-{300 + self._next_freight_seq}"
             self._next_freight_seq += 1
             train = Train(id=train_id, type="freight", route=path, speed=self._typical_speed("freight"),
-                          dep_tick=dep_tick, cargo=cargo, quantity=quantity)
+                          dep_at=dep_at, cargo=cargo, quantity=quantity)
             train.home_terminal = path[0]
             self.trains.append(train)
+            self._prepare_train(train)
         self.routing_stats["routes_calculated"] += 1
         self.routing_stats["route_requests"] += 1
         self.routing_stats["safe_routes"] += 1
@@ -678,6 +761,11 @@ class SimulationEngine:
         if not mid_section:
             tr.progress = 0.0
             tr.status = "held" if tr.manual_hold else ("waiting" if tr.started else "scheduled")
+        # New stops for the new route, and a timetable from where the train
+        # takes it.
+        self._prepare_train(tr, plan=False)
+        reach = self._path_minutes(tr, tr.route[tr.route_idx:anchor + 1], tr.progress) if mid_section else 0.0
+        self._plan_timetable(tr, from_idx=anchor, start=max(self.sim_time, tr.dep_at) + reach)
         self.routing_stats["route_requests"] += 1
         self.routing_stats["routes_calculated"] += 1
         self.routing_stats["safe_routes"] += 1
@@ -743,7 +831,7 @@ class SimulationEngine:
         tr.route_idx = 0
         tr.progress = 0.0
         tr.started = False
-        tr.dep_tick = self.tick_count
+        tr.dep_at = self.sim_time
         tr.status = "scheduled"
         tr.returning_home = False
         tr.manual_route = False
@@ -752,18 +840,14 @@ class SimulationEngine:
         tr.actual_arrival = 0.0
         tr.delay = 0.0
         tr.safety_hold = False
-        tr.waiting_since_tick = 0
+        tr.waiting_since = 0.0
         tr.waiting_reason = ""
         tr.auto_routing_attempts = 0
         tr.safety_hold = False
         if tr.type == "freight":
             tr.cargo = ""
             tr.quantity = 0.0
-        travel = sum(e.length / max(tr.speed, 0.01)
-                     for e in (self._find_edge(a, b) for a, b in zip(route, route[1:])) if e)
-        dwells = max(0, len(route) - 2) * MIN_DWELL_TICKS.get(tr.type, DEFAULT_DWELL_TICKS)
-        tr.scheduled_arrival = self.sim_time + travel + dwells
-        # Preserve the original outward pattern for future turnarounds.
+        self._prepare_train(tr)
         self._log(
             f"TURNAROUND — {tr.unit_id}: {tr.service_id} formed at "
             f"{self._station_name(origin)} for "
@@ -806,19 +890,16 @@ class SimulationEngine:
         tr.route_idx = 0
         tr.progress = 0.0
         tr.started = False
-        tr.dep_tick = self.tick_count
+        tr.dep_at = self.sim_time
         tr.status = "scheduled"
         tr.returning_home = False
         tr.manual_route = tr.manual_hold = tr.rerouted = tr.safety_hold = False
         tr.delay = 0.0
         tr.actual_arrival = 0.0
-        tr.waiting_since_tick = 0
+        tr.waiting_since = 0.0
         tr.waiting_reason = ""
         tr.auto_routing_attempts = 0
-        travel = sum(e.length / max(tr.speed, 0.01)
-                     for e in (self._find_edge(a, b) for a, b in zip(route, route[1:])) if e)
-        dwells = max(0, len(route) - 2) * MIN_DWELL_TICKS.get(tr.type, DEFAULT_DWELL_TICKS)
-        tr.scheduled_arrival = self.sim_time + travel + dwells
+        self._prepare_train(tr)
         self._log(
             f"{service} {'loaded again' if loaded else 'unloaded'} at {self._station_name(origin)}; "
             f"{tr.service_id} now runs to {self._station_name(route[-1])} with {tr.cargo.lower()}.",
@@ -943,33 +1024,33 @@ class SimulationEngine:
         return True
 
     def _junction_available(self, station_id: str) -> bool:
-        return self.junction_locks.get(station_id, 0) <= self.tick_count
+        return self.junction_locks.get(station_id, 0.0) <= self.sim_time
 
     def _lock_junction(self, station_id: str):
         if station_id in JUNCTION_STATION_IDS:
-            self.junction_locks[station_id] = self.tick_count + JUNCTION_LOCK_TICKS
+            self.junction_locks[station_id] = self.sim_time + JUNCTION_LOCK_MIN
 
     # ---------------- congestion-aware dispatch helpers ----------------
     WAIT_REROUTE_THRESHOLD_MIN = 10.0
     WAIT_ALERT_THRESHOLD_MIN = 5.0
-    REROUTE_RETRY_TICKS = 4
+    REROUTE_RETRY_MIN = 5.0  # simulated minutes between congestion reroute searches for one train
 
     def _set_waiting(self, tr: Train, reason: str, delta: float):
         """Record real operational waiting and accumulate delay once per tick."""
-        if tr.waiting_since_tick == 0 or tr.waiting_reason != reason:
-            tr.waiting_since_tick = self.tick_count
+        if tr.waiting_since == 0 or tr.waiting_reason != reason:
+            tr.waiting_since = self.sim_time
             tr.waiting_reason = reason
         tr.status = "waiting"
         tr.delay += delta
 
     def _clear_waiting(self, tr: Train):
-        tr.waiting_since_tick = 0
+        tr.waiting_since = 0.0
         tr.waiting_reason = ""
 
     def _waiting_minutes(self, tr: Train) -> float:
-        if tr.waiting_since_tick <= 0:
+        if tr.waiting_since <= 0:
             return 0.0
-        return max(0.0, (self.tick_count - tr.waiting_since_tick) * self.delta_min_per_tick * self.speed_mult)
+        return max(0.0, self.sim_time - tr.waiting_since)
 
     @staticmethod
     def _live_edge_cost(e: Edge) -> float:
@@ -1052,9 +1133,9 @@ class SimulationEngine:
             return False
         # Congestion clears over minutes, not ticks: searching again for the
         # same train on every tick only burns time on the national network.
-        if self.tick_count < self._reroute_after.get(tr.id, 0):
+        if self.sim_time < self._reroute_after.get(tr.id, 0.0):
             return False
-        self._reroute_after[tr.id] = self.tick_count + self.REROUTE_RETRY_TICKS
+        self._reroute_after[tr.id] = self.sim_time + self.REROUTE_RETRY_MIN
 
         result = self._congestion_route(tr)
         tr.auto_routing_attempts += 1
@@ -1062,8 +1143,7 @@ class SimulationEngine:
             new_route = result["route"]
             # A longer way round means a later arrival: count the extra
             # running time as delay, as for detours round closed sections.
-            extra_km = self._route_km(new_route) - self._route_km(tr.route[tr.route_idx:])
-            tr.delay += max(0.0, extra_km / max(tr.speed, 0.01))
+            tr.delay += max(0.0, self._path_minutes(tr, new_route) - self._path_minutes(tr, tr.route[tr.route_idx:]))
             tr.route = new_route
             tr.route_idx = 0
             tr.progress = 0.0
@@ -1104,14 +1184,8 @@ class SimulationEngine:
         return km
 
     def _minutes_to(self, tr: Train, idx: int) -> float:
-        """Rough running time from where a train is to route[idx]: the track
-        distance at its speed plus its booked stop at each station between."""
-        km = self._route_km(tr.route[tr.route_idx:idx + 1])
-        if tr.progress > 0 and tr.route_idx + 1 < len(tr.route):
-            e = self._find_edge(tr.route[tr.route_idx], tr.route[tr.route_idx + 1])
-            km -= e.length * tr.progress if e else 0.0
-        dwell = MIN_DWELL_TICKS.get(tr.type, DEFAULT_DWELL_TICKS) * self.delta_min_per_tick * self.speed_mult
-        return max(0.0, km) / max(tr.speed, 0.01) + max(0, idx - tr.route_idx - 1) * dwell
+        """Running time from where a train is to route[idx], with its stops."""
+        return self._path_minutes(tr, tr.route[tr.route_idx:idx + 1], tr.progress)
 
     def _minutes_until_reopen(self, edge: Edge) -> float:
         ends = [d["clear_at"] for d in self.disasters if d.get("active") and d.get("edge_id") == edge.id]
@@ -1140,7 +1214,7 @@ class SimulationEngine:
                                      already_visited=set(tr.route[:splice_idx]), train_type=tr.type)
         if not alt or len(alt) < 2:
             return "no_path"
-        extra = max(0.0, (self._route_km(alt) - self._route_km(tr.route[splice_idx:])) / max(tr.speed, 0.01))
+        extra = max(0.0, self._path_minutes(tr, alt) - self._path_minutes(tr, tr.route[splice_idx:]))
         wait = self._minutes_until_reopen(edge) - self._minutes_to(tr, edge_idx)
         if wait <= 0 or extra >= wait:
             return "wait"
@@ -1149,6 +1223,7 @@ class SimulationEngine:
         tr.route = tr.route[:splice_idx] + alt
         tr.rerouted = True
         tr.delay += extra
+        self.saved_log.append((self.sim_time, edge.from_id, wait - extra))
         self.routing_stats["route_requests"] += 1
         self.routing_stats["routes_calculated"] += 1
         self.routing_stats["safe_routes"] += 1
@@ -1179,7 +1254,7 @@ class SimulationEngine:
             # station ahead and takes any detour from there.
             splice_idx = tr.route_idx + 1 if tr.progress > 0 else tr.route_idx
             if self._divert_around(tr, edge, idx, splice_idx) == "diverted":
-                tr.waiting_since_tick = 0
+                tr.waiting_since = 0.0
                 tr.waiting_reason = ""
                 if tr.progress <= 0:
                     tr.status = "scheduled" if not tr.started else "waiting"
@@ -1232,8 +1307,8 @@ class SimulationEngine:
         tr.status = "waiting"
         tr.safety_hold = True
         tr.waiting_reason = "safety_hold"
-        if tr.waiting_since_tick <= 0:
-            tr.waiting_since_tick = self.tick_count
+        if tr.waiting_since <= 0:
+            tr.waiting_since = self.sim_time
         key = f"{tr.id}:{edge.id}"
         if key not in self._safety_logged:
             self._safety_logged.add(key)
@@ -1246,7 +1321,7 @@ class SimulationEngine:
     def _release_safety_hold(self, tr):
         """The section under a stopped train has reopened: let it run on."""
         tr.safety_hold = False
-        tr.waiting_since_tick = 0
+        tr.waiting_since = 0.0
         tr.waiting_reason = ""
         if tr.progress > 0:
             tr.status = "running"  # a dispatcher hold, if any, takes effect at the next station
@@ -1281,15 +1356,15 @@ class SimulationEngine:
                 if self._divert_around(tr, current_block, tr.route_idx, tr.route_idx) == "diverted":
                     tr.safety_hold = False
                     tr.waiting_reason = ""
-                    tr.waiting_since_tick = 0
+                    tr.waiting_since = 0.0
                     tr.status = "scheduled" if not tr.started else "waiting"
                     return False
                 self._no_detour.add(key)
 
             tr.status = "waiting"
             tr.waiting_reason = "blocked_ahead"
-            if tr.waiting_since_tick <= 0:
-                tr.waiting_since_tick = self.tick_count
+            if tr.waiting_since <= 0:
+                tr.waiting_since = self.sim_time
             return False
 
         # A blocked section further along the route: divert before reaching it
@@ -1305,7 +1380,7 @@ class SimulationEngine:
                 if self._divert_around(tr, ahead, idx, splice_idx) == "diverted":
                     tr.safety_hold = False
                     tr.waiting_reason = ""
-                    tr.waiting_since_tick = 0
+                    tr.waiting_since = 0.0
                     if tr.progress <= 0:
                         tr.status = "scheduled" if not tr.started else "waiting"
                     return False
@@ -1344,44 +1419,171 @@ class SimulationEngine:
             elif tr.safety_hold:
                 self._release_safety_hold(tr)
 
+    # ---------------- kinds of train, line speeds and timetables ----------------
+    def _set_line_speeds(self):
+        """Line speed limits and signalling on the national network: 130 km/h
+        on double lines, 100 on single lines and the freight corridors, 100
+        across suburban Mumbai, and the listed stretches in SPEED_SECTIONS
+        (ghats, the Delhi - Agra 160 km/h line). Mumbai's suburban lines and
+        NCR's double lines have automatic signalling: trains on one track
+        follow each other a block apart instead of one per section."""
+        S = self._station_by_id
+        for e in self.edges:
+            a, b = S.get(e.from_id), S.get(e.to_id)
+            e.vmax = 100.0 if (e.freight_only or e.capacity <= 1) else 130.0
+            e.auto_signal = False
+            if a and b and a.region == b.region == "mumbai":
+                e.vmax = min(e.vmax, 100.0)
+                e.auto_signal = True
+            elif a and b and a.zone == b.zone == "NCR" and e.capacity >= 2:
+                e.auto_signal = True
+        by_ref = {s.ref: s.id for s in self.stations if s.ref}
+        for a, b, kmh, _label in SPEED_SECTIONS:
+            if a in by_ref and b in by_ref:
+                path = self._safe_path(by_ref[a], by_ref[b], avoid_freight_only=True) or []
+                for x, y in zip(path, path[1:]):
+                    e = self._find_edge(x, y)
+                    if e is not None:
+                        e.vmax = float(kmh)
+
+    def _prepare_train(self, tr: Train, plan: bool = True):
+        """Set a train's kind of service, top speed, stops and timetable for
+        its current working (national network; the demo networks keep their
+        timetable speeds and stop everywhere)."""
+        if self._geo:
+            if tr.type == "freight":
+                spec = FREIGHT_CLASS
+            elif tr.type == "emergency":
+                spec = RELIEF_CLASS
+            else:
+                name = (tr.service_id or "").upper()
+                spec = next((c[1:] for c in TRAIN_CLASSES if c[0] in name), MAIL_EXPRESS_CLASS)
+            label, vmax, dwell, penalty, turnaround, stops = spec
+            tr.cls, tr.vmax, tr.dwell, tr.stop_penalty, tr.turnaround = label, float(vmax), dwell, penalty, turnaround
+            tr.run_factor = CLASS_RUNNING.get(label, RUNNING_FACTOR)
+            tr.speed = round(vmax * tr.run_factor / 60, 3)
+            if stops == "all":
+                tr.stops_all, calls = True, set()
+            else:
+                tr.stops_all = False
+                calls = set(self._seed_calls.get(tr.id, ())) if stops != "none" else set()
+                calls -= {tr.route[0], tr.route[-1]}
+                # A premium train whose timetable lists only its two ends
+                # still calls at the major stations on its way.
+                if stops == "major" or (stops == "calls" and not calls):
+                    calls |= {s for s in tr.route if s in self._major}
+            calls.discard(tr.route[0])
+            calls.discard(tr.route[-1])
+            tr.calls = sorted(calls)
+        if plan:
+            self._plan_timetable(tr)
+
+    def _run_speed(self, tr: Train, e: Edge, caution: bool = True) -> float:
+        """Km per simulated minute for this train on this section: the lower of
+        its top speed and the line limit, at RUNNING_FACTOR, and no more than a
+        temporary speed restriction allows."""
+        if tr.vmax > 0:
+            kmh = min(tr.vmax, e.vmax) if e.vmax else tr.vmax
+            if tr.type == "freight" and not e.freight_only:
+                kmh = min(kmh, FREIGHT_LINE_KMH)
+            v = kmh * (tr.run_factor or RUNNING_FACTOR) / 60
+            if caution and e.caution:
+                v = min(v, e.caution * 0.95 / 60)
+        else:
+            v = tr.speed
+            if caution and e.caution:
+                v *= min(1.0, e.caution / 100.0)  # demo networks have no real speeds
+        return max(v, 1e-3)
+
+    def _stops_at(self, tr: Train, station_id: str) -> bool:
+        return tr.stops_all or station_id in tr.calls
+
+    def _path_minutes(self, tr: Train, stations, from_progress: float = 0.0) -> float:
+        """Unimpeded running time along a list of stations, stops included."""
+        t = 0.0
+        last = len(stations) - 1
+        for i in range(last):
+            e = self._find_edge(stations[i], stations[i + 1])
+            if e is None:
+                continue
+            t += e.length * ((1.0 - from_progress) if i == 0 else 1.0) / self._run_speed(tr, e)
+            if i + 1 < last and self._stops_at(tr, stations[i + 1]):
+                t += tr.dwell + tr.stop_penalty
+        return t
+
+    def _plan_timetable(self, tr: Train, from_idx: int = 0, start: Optional[float] = None):
+        """The working's timetable: departure, then arrival at each stop, at
+        unimpeded running times. Lateness is measured against it."""
+        route = tr.route[from_idx:]
+        t = tr.dep_at if start is None else start
+        sched = [[route[0], round(t, 2)]]
+        for i in range(len(route) - 1):
+            e = self._find_edge(route[i], route[i + 1])
+            if e is not None:
+                t += e.length / self._run_speed(tr, e, caution=False)
+            if i + 2 == len(route):
+                sched.append([route[i + 1], round(t, 2)])
+            elif self._stops_at(tr, route[i + 1]):
+                sched.append([route[i + 1], round(t, 2)])
+                t += tr.dwell + tr.stop_penalty
+        tr.sched = sched
+        tr.sched_delay = tr.delay
+        tr.scheduled_arrival = t
+
+    # ---------------- core tick ----------------
+    SUBSTEP_MIN = 0.5   # simulated minutes per internal step, whatever the playback speed
+    BLOCK_KM = 1.2      # automatic signalling: trains on one track keep a block apart
+
     def step(self):
-        """Advance one simulation tick."""
+        """Advance one tick of playback: delta_min_per_tick * speed_mult
+        simulated minutes, run as fixed half-minute steps.
+
+        Each tick used to be a single step of speed_mult minutes, so the speed
+        setting changed the simulation itself: at 5x every station stop lasted
+        five minutes and a train could pass at most one station a tick, which
+        made a Mumbai local about three times slower than at 1x. Now 1x, 2x and
+        5x give the same journey times, delays and punctuality."""
+        self.tick_count += 1
+        total = self.delta_min_per_tick * self.speed_mult
+        n = max(1, round(total / self.SUBSTEP_MIN))
+        for _ in range(n):
+            self._substep(total / n)
+
+    def _substep(self, dt: float):
         # Safety is checked before anything can obtain movement authority.
         self._enforce_blocked_sections()
-
-        self.tick_count += 1
-        delta = self.delta_min_per_tick * self.speed_mult
-        self.sim_time += delta
-
-        # Incident clearance is processed before dispatch for this tick.
+        self.sim_time += dt
+        self._run_scheduled_incidents()
+        # Incident clearance is processed before dispatch.
         self._maybe_clear_disaster()
-
-        # If the incident was cleared, trains may be released. If it remains
-        # active, the sweep below keeps all occupied blocked sections frozen.
+        # If an incident cleared, trains may be released; if not, the sweep
+        # keeps every occupied blocked section frozen.
         self._enforce_blocked_sections()
+        self._tb = {t.id: t for t in self.trains}
+        start = self.sim_time - dt
 
         pending_edges: Dict[str, List[Train]] = {}
         pending_platforms: Dict[str, List[Train]] = {}
 
         for tr in self.trains:
+            tr.kmh = 0.0
             if tr.status == "arrived":
-                if self.tick_count >= tr.turnaround_until_tick:
-                    final_station = tr.route[tr.route_idx]
-                    self._finish_working(tr, final_station)
+                if self.sim_time >= tr.turnaround_until:
+                    self._finish_working(tr, tr.route[tr.route_idx])
                 else:
                     continue
 
             if tr.status == "held":
                 # Time a dispatcher holds a train on its way is time it loses;
                 # held before departure, only once it is due to leave.
-                if tr.current_leg()[1] and (tr.started or self.tick_count >= tr.dep_tick):
-                    tr.delay += delta
+                if tr.current_leg()[1] and (tr.started or self.sim_time >= tr.dep_at):
+                    tr.delay += dt
                 continue
             if tr.status in ("available", "completed"):
                 continue
 
             if not tr.started:
-                if self.tick_count >= tr.dep_tick:
+                if self.sim_time >= tr.dep_at:
                     tr.started = True
                     if tr.type == "freight" and tr.quantity <= 0:
                         self._assign_freight_load(tr)
@@ -1391,13 +1593,13 @@ class SimulationEngine:
             if tr.safety_hold:
                 # Stopped where it is by an incident on its section; the time
                 # is lost like any other wait.
-                tr.delay += delta
+                tr.delay += dt
                 continue
 
             # THIS is the only entry to movement authority.
             if not self._proactive_dispatch_check(tr):
                 if tr.status == "waiting" and tr.waiting_reason == "blocked_ahead":
-                    tr.delay += delta
+                    tr.delay += dt
                 continue
 
             frm, to = tr.current_leg()
@@ -1407,33 +1609,7 @@ class SimulationEngine:
 
             edge = self._find_edge(frm, to)
             if edge is None:
-                # The route data references a track that doesn't exist --
-                # normally a data bug (e.g. a hand-written seed/freight route
-                # written against an old topology). Rather than silently
-                # waiting forever with no path to recover, try to recalculate
-                # a real route through to the same final destination; only if
-                # that's genuinely impossible do we leave it flagged.
-                healed = False
-                if not tr.manual_route and not tr.manual_hold:
-                    alt = find_alt_path(self.edges, frm, tr.route[-1], avoid_edge_id="__none__", avoid_blocked=True,
-                                        avoid_freight_only=(tr.type not in ("freight", "emergency")))
-                    if alt and len(alt) > 1:
-                        tr.route = tr.route[:tr.route_idx + 1] + alt[1:]
-                        tr.rerouted = True
-                        healed = True
-                        self._log(
-                            f"ROUTE REPAIR — {tr.service_id}: no track {self._station_name(frm)} → {self._station_name(to)} in the "
-                            f"working timetable; recalculated via {self._route_text(alt)}.",
-                            "reroute",
-                        )
-                if not healed:
-                    self._set_waiting(tr, "invalid_route", delta)
-                    self._log(
-                        f"ROUTE FAULT — {tr.service_id}: no track exists between "
-                        f"{self._station_name(frm)} and {self._station_name(to)}, and no "
-                        f"alternative path was found. Held for dispatcher correction.",
-                        "critical",
-                    )
+                self._repair_route(tr, frm, to, dt)
                 continue
 
             # Absolute final guard immediately before entering an edge.
@@ -1441,164 +1617,336 @@ class SimulationEngine:
                 self._proactive_dispatch_check(tr)
                 continue
 
+            budget = dt
             if tr.progress == 0:
-                if tr.manual_hold:
-                    tr.status = "held"
+                if not self._try_depart(tr, frm, edge, dt, pending_edges, pending_platforms):
                     continue
-
-                if frm in JUNCTION_STATION_IDS and not self._junction_available(frm):
-                    self._set_waiting(tr, "route", delta)
-                    self._try_auto_reroute_waiting(tr, "route")
-                    continue
-
-                if tr.id not in self.platform_occupancy.get(frm, set()):
-                    if not self._acquire_platform(frm, tr.id):
-                        pending_platforms.setdefault(frm, []).append(tr)
-                        self._set_waiting(tr, "platform", delta)
-                        self._try_auto_reroute_waiting(tr, "platform")
-                        continue
-
-                if self.tick_count < tr.dwell_until_tick:
-                    tr.status = "dwelling"
-                    continue
-
-                if not edge.has_room(tr.id):
-                    pending_edges.setdefault(edge.id, []).append(tr)
-                    self._set_waiting(tr, "congestion", delta)
-                    self._try_auto_reroute_waiting(tr, "congestion")
-                    continue
-
-                # Final pre-departure safety check.
-                if edge.blocked:
-                    self._proactive_dispatch_check(tr)
-                    continue
-
-                self._release_platform(frm, tr.id)
-                if tr.id not in edge.occupied_by:
-                    edge.occupied_by.append(tr.id)
-
-                tr.status = "running"
-                tr.progress = 0.001
-                tr.safety_hold = False
-                self._clear_waiting(tr)
-                self._lock_junction(frm)
-
+                # Leave as soon as the stop is over, not at the next step.
+                budget = self.sim_time - max(start, tr.dwell_until)
             else:
-                # A train already on an edge can NEVER move without this check.
-                if edge.blocked:
-                    self._force_safety_hold(tr, edge)
-                    continue
-
                 if tr.safety_hold:
                     continue
-
                 tr.status = "running"
                 self._clear_waiting(tr)
+            self._advance(tr, budget)
 
-                # Last movement-authority check before changing physical position.
-                if not self._proactive_dispatch_check(tr):
-                    continue
-
-                if edge.blocked:
-                    self._force_safety_hold(tr, edge)
-                    continue
-
-                tr.progress += (tr.speed * delta) / edge.length
-
-                if tr.progress >= 1:
-                    if tr.id in edge.occupied_by:
-                        edge.occupied_by.remove(tr.id)
-
-                    tr.route_idx += 1
-                    tr.progress = 0
-
-                    if tr.route_idx >= len(tr.route) - 1:
-                        final_station = tr.route[tr.route_idx]
-                        held = self._acquire_platform(final_station, tr.id)
-                        tr.actual_arrival = self.sim_time
-                        tr.turnaround_until_tick = self.tick_count + TURNAROUND_TICKS
-                        tr.status = "arrived"
-                        self._log(
-                            f"{tr.service_id} ({tr.unit_id}) arrived at "
-                            f"{self._station_name(final_station)}"
-                            + (" — turnaround platform secured." if held
-                               else " — platform unavailable; awaiting turnaround."),
-                            "arrive",
-                        )
-                    else:
-                        tr.dwell_until_tick = (
-                            self.tick_count +
-                            MIN_DWELL_TICKS.get(tr.type, DEFAULT_DWELL_TICKS)
-                        )
-                        next_station = tr.route[tr.route_idx]
-                        self._acquire_platform(next_station, tr.id)
-                        tr.status = "dwelling"
-
-        # Resource resolution happens only for trains that survived the safety gate.
-        # resolve_network_tick() requires {resource_key: {"capacity": int, "requests": [...]}} --
-        # build that shape, not a flat list of tuples.
-        resources: Dict[str, Dict] = {}
-        for edge_id, waiters in pending_edges.items():
-            edge = self._edge_by_id.get(edge_id)
-            if edge is None or edge.blocked:
-                continue
-            remaining = edge.capacity - len(edge.occupied_by)
-            if remaining <= 0:
-                continue
-            requests = [{"id": tr.id, "weight": tr.priority, "duration": 1}
-                        for tr in waiters if not tr.safety_hold]
-            if requests:
-                resources[f"edge:{edge_id}"] = {"capacity": remaining, "requests": requests}
-
-        for station_id, waiters in pending_platforms.items():
-            remaining = self._station_platforms(station_id) - len(
-                self.platform_occupancy.get(station_id, set())
-            )
-            if remaining <= 0:
-                continue
-            requests = [{"id": tr.id, "weight": tr.priority, "duration": 1}
-                        for tr in waiters if not tr.safety_hold]
-            if requests:
-                resources[f"platform:{station_id}"] = {"capacity": remaining, "requests": requests}
-
-        if resources:
-            granted = resolve_network_tick(resources)
-            for res_key, train_ids in granted.items():
-                resource_type, resource_id = res_key.split(":", 1)
-                for train_id in train_ids:
-                    winner = next((t for t in self.trains if t.id == train_id), None)
-                    if winner is None or winner.safety_hold:
-                        continue
-
-                    if resource_type == "edge":
-                        edge = self._edge_by_id.get(resource_id)
-                        if edge is None or edge.blocked:
-                            continue
-                        if not edge.has_room(winner.id):
-                            continue
-                        # A train queued for this section may have been rerouted
-                        # in the same tick. Granting it the old section would let
-                        # it run its new route while still holding this one, a
-                        # phantom occupation that is never released.
-                        frm, to = winner.current_leg()
-                        if winner.progress > 0 or not frm or self._find_edge(frm, to) is not edge:
-                            continue
-                        # Final safety gate before resource grant.
-                        if not self._proactive_dispatch_check(winner):
-                            continue
-                        self._release_platform(winner.route[winner.route_idx], winner.id)
-                        if winner.id not in edge.occupied_by:
-                            edge.occupied_by.append(winner.id)
-                        winner.status = "running"
-                        winner.progress = max(winner.progress, 0.001)
-                        winner.safety_hold = False
-                        self._clear_waiting(winner)
-                        self._lock_junction(winner.route[winner.route_idx])
-                    else:
-                        self._acquire_platform(resource_id, winner.id)
+        self._resolve_contention(pending_edges, pending_platforms)
 
         # Final network-wide physical safety barrier.
         self._enforce_blocked_sections()
+        self._prune_logs()
+
+    def _try_depart(self, tr: Train, frm: str, edge: Edge, dt: float,
+                    pending_edges: Dict[str, List[Train]], pending_platforms: Dict[str, List[Train]]) -> bool:
+        """Checks before a train standing at a station may enter the next
+        section; enters it when they pass."""
+        if tr.manual_hold:
+            tr.status = "held"
+            return False
+        if frm in JUNCTION_STATION_IDS and not self._junction_available(frm):
+            self._set_waiting(tr, "route", dt)
+            self._try_auto_reroute_waiting(tr, "route")
+            return False
+        # A train calling here needs a platform; one only passing through and
+        # waiting at the signal does not.
+        if (tr.route_idx == 0 or self._stops_at(tr, frm)) and tr.id not in self.platform_occupancy.get(frm, set()):
+            if not self._acquire_platform(frm, tr.id):
+                pending_platforms.setdefault(frm, []).append(tr)
+                self._set_waiting(tr, "platform", dt)
+                self._try_auto_reroute_waiting(tr, "platform")
+                return False
+        if self.sim_time < tr.dwell_until:
+            tr.status = "dwelling"
+            return False
+        if not self._can_enter(tr, edge):
+            pending_edges.setdefault(self._track_key(tr, edge), []).append(tr)
+            self._set_waiting(tr, "congestion", dt)
+            self._try_auto_reroute_waiting(tr, "congestion")
+            return False
+        self._enter(tr, frm, edge)
+        return True
+
+    def _enter(self, tr: Train, frm: str, edge: Edge):
+        self._release_platform(frm, tr.id)
+        if tr.id not in edge.occupied_by:
+            edge.occupied_by.append(tr.id)
+        tr.status = "running"
+        tr.progress = 1e-6
+        tr.safety_hold = False
+        self._clear_waiting(tr)
+        self._lock_junction(frm)
+
+    def _advance(self, tr: Train, budget: float):
+        """Move a running train for `budget` minutes: along its section at the
+        section's speed, behind any train ahead on the same track, straight
+        through stations it does not call at, and to a stand at its next stop."""
+        while budget > 1e-9:
+            frm, to = tr.current_leg()
+            if to is None:
+                return
+            edge = self._find_edge(frm, to)
+            if edge is None or edge.blocked:
+                return
+            v = self._run_speed(tr, edge)
+            tr.kmh = round(v * 60)
+            reach_km = v * budget
+            cap = self._follow_limit(tr, edge)
+            if cap < 1.0:
+                room_km = max(0.0, (cap - tr.progress) * edge.length)
+                if reach_km >= room_km:
+                    # Closed up behind the train ahead: run at its pace.
+                    tr.progress += room_km / edge.length
+                    tr.kmh = round(room_km / budget * 60)
+                    return
+            remaining_km = (1.0 - tr.progress) * edge.length
+            if reach_km < remaining_km:
+                tr.progress += reach_km / edge.length
+                return
+            budget -= remaining_km / v
+            arrived_at = self.sim_time - budget
+            if tr.id in edge.occupied_by:
+                edge.occupied_by.remove(tr.id)
+            tr.route_idx += 1
+            tr.progress = 0.0
+            station = tr.route[tr.route_idx]
+            if tr.route_idx >= len(tr.route) - 1:
+                self._arrive_final(tr, station, arrived_at)
+                return
+            if self._stops_at(tr, station) or tr.manual_hold:
+                self._arrive_stop(tr, station, arrived_at)
+                return
+            # Passing through: straight on into the next section if it is free.
+            nxt = self._find_edge(station, tr.route[tr.route_idx + 1])
+            if (nxt is None or nxt.blocked or not self._can_enter(tr, nxt)
+                    or (station in JUNCTION_STATION_IDS and not self._junction_available(station))):
+                self._set_waiting(tr, "congestion", 0.0)  # stands at the signal
+                tr.kmh = 0.0
+                return
+            self._enter(tr, station, nxt)
+
+    def _arrive_stop(self, tr: Train, station: str, at: float):
+        tr.dwell_until = at + tr.dwell + tr.stop_penalty
+        self._acquire_platform(station, tr.id)
+        tr.status = "dwelling"
+        tr.kmh = 0.0
+        if tr.type == "passenger":
+            self.arrivals_log.append((at, station, tr.delay - tr.sched_delay))
+
+    def _arrive_final(self, tr: Train, station: str, at: float):
+        held = self._acquire_platform(station, tr.id)
+        tr.actual_arrival = at
+        tr.turnaround_until = at + tr.turnaround
+        tr.status = "arrived"
+        tr.kmh = 0.0
+        if tr.type == "passenger":
+            self.arrivals_log.append((at, station, tr.delay - tr.sched_delay))
+        self._log(
+            f"{tr.service_id} ({tr.unit_id}) arrived at {self._station_name(station)}"
+            + (" — turnaround platform secured." if held else " — platform unavailable; awaiting turnaround."),
+            "arrive",
+        )
+
+    def _repair_route(self, tr: Train, frm: str, to: str, dt: float):
+        """The route names two stations with no track between them, normally a
+        data error: recalculate a real route to the same destination, or hold
+        the train for the dispatcher if there is none."""
+        if not tr.manual_route and not tr.manual_hold:
+            alt = find_alt_path(self.edges, frm, tr.route[-1], avoid_edge_id="__none__", avoid_blocked=True,
+                                avoid_freight_only=(tr.type not in ("freight", "emergency")))
+            if alt and len(alt) > 1:
+                tr.route = tr.route[:tr.route_idx + 1] + alt[1:]
+                tr.rerouted = True
+                self._log(
+                    f"ROUTE REPAIR — {tr.service_id}: no track {self._station_name(frm)} → {self._station_name(to)} in the "
+                    f"working timetable; recalculated via {self._route_text(alt)}.",
+                    "reroute",
+                )
+                return
+        self._set_waiting(tr, "invalid_route", dt)
+        self._log(
+            f"ROUTE FAULT — {tr.service_id}: no track exists between {self._station_name(frm)} and "
+            f"{self._station_name(to)}, and no alternative path was found. Held for dispatcher correction.",
+            "critical",
+        )
+
+    # ---------------- signalling ----------------
+    def _direction_of(self, tr: Train, edge: Edge) -> bool:
+        return tr.route[tr.route_idx] == edge.from_id
+
+    def _track_key(self, tr: Train, edge: Edge) -> str:
+        """Single lines are one resource for both directions; double and
+        multiple lines have their own tracks each way."""
+        return edge.id if edge.capacity <= 1 else f"{edge.id}|{int(self._direction_of(tr, edge))}"
+
+    def _can_enter(self, tr: Train, edge: Edge) -> bool:
+        """May the train enter this section now?
+
+        Single line: only when no train is on it in either direction. Double
+        line: a track each way (four lines: two each way), so trains the other
+        way never block. Absolute block: one train per track. Automatic
+        signalling: several per track, each a block behind the one ahead."""
+        if tr.id in edge.occupied_by:
+            return True
+        fwd = self._direction_of(tr, edge)
+        same, opposite = [], 0
+        for tid in edge.occupied_by:
+            o = self._tb.get(tid) if hasattr(self, "_tb") else None
+            if o is None or o.route_idx + 1 >= len(o.route):
+                continue
+            if self._direction_of(o, edge) == fwd:
+                same.append(o)
+            else:
+                opposite += 1
+        if edge.capacity <= 1:
+            return not same and not opposite
+        tracks = max(1, edge.capacity // 2)
+        if not edge.auto_signal:
+            return len(same) < tracks
+        if len(same) >= tracks * max(1, int(edge.length / self.BLOCK_KM)):
+            return False
+        if len(same) >= tracks and min(o.progress for o in same) * edge.length < self.BLOCK_KM:
+            return False  # the train ahead has not cleared the first block yet
+        return True
+
+    def _follow_limit(self, tr: Train, edge: Edge) -> float:
+        """How far along the section the train may go (as progress): a block
+        behind the train ahead on the same track, where a direction has only
+        one track and trains follow each other on it."""
+        if not edge.auto_signal or edge.capacity <= 1 or edge.capacity // 2 > 1:
+            return 1.0
+        fwd = self._direction_of(tr, edge)
+        ahead = 2.0
+        for tid in edge.occupied_by:
+            o = self._tb.get(tid) if hasattr(self, "_tb") else None
+            if o is None or o is tr or o.route_idx + 1 >= len(o.route):
+                continue
+            if self._direction_of(o, edge) == fwd and o.progress > tr.progress:
+                ahead = min(ahead, o.progress)
+        if ahead > 1.0:
+            return 1.0
+        return max(tr.progress, ahead - self.BLOCK_KM / max(edge.length, 1e-6))
+
+    def _resolve_contention(self, pending_edges: Dict[str, List[Train]], pending_platforms: Dict[str, List[Train]]):
+        """Trains queued for the same track or platform: the optimizer picks
+        who goes first, by priority (relief, passenger, freight)."""
+        resources: Dict[str, Dict] = {}
+        for key, waiters in pending_edges.items():
+            edge = self._edge_by_id.get(key.split("|", 1)[0])
+            waiters = [t for t in waiters if not t.safety_hold]
+            if edge is None or edge.blocked or not waiters or not self._can_enter(waiters[0], edge):
+                continue
+            resources[f"edge:{key}"] = {"capacity": 1, "requests": [
+                {"id": t.id, "weight": t.priority, "duration": 1} for t in waiters]}
+        for station_id, waiters in pending_platforms.items():
+            remaining = self._station_platforms(station_id) - len(self.platform_occupancy.get(station_id, set()))
+            waiters = [t for t in waiters if not t.safety_hold]
+            if remaining > 0 and waiters:
+                resources[f"platform:{station_id}"] = {"capacity": remaining, "requests": [
+                    {"id": t.id, "weight": t.priority, "duration": 1} for t in waiters]}
+        if not resources:
+            return
+        granted = resolve_network_tick(resources)
+        for res_key, train_ids in granted.items():
+            kind, rid = res_key.split(":", 1)
+            for train_id in train_ids:
+                winner = self._tb.get(train_id)
+                if winner is None or winner.safety_hold:
+                    continue
+                if kind == "platform":
+                    self._acquire_platform(rid, winner.id)
+                    continue
+                edge = self._edge_by_id.get(rid.split("|", 1)[0])
+                frm, to = winner.current_leg()
+                # A train queued for this section may have been rerouted since;
+                # granting it the old one would leave a phantom occupation.
+                if (edge is None or edge.blocked or winner.progress > 0 or not frm
+                        or self._find_edge(frm, to) is not edge or not self._can_enter(winner, edge)
+                        or winner.manual_hold or self.sim_time < winner.dwell_until
+                        or not self._proactive_dispatch_check(winner)):
+                    continue
+                self._enter(winner, frm, edge)
+
+    # ---------------- scenarios and figures for the zone pages ----------------
+    def _run_scheduled_incidents(self):
+        if not self.scheduled_incidents:
+            return
+        due = [x for x in self.scheduled_incidents if self.sim_time >= x["at"]]
+        if not due:
+            return
+        self.scheduled_incidents = [x for x in self.scheduled_incidents if x not in due]
+        for x in due:
+            self._log(f"SCENARIO — {x['label']}.", "critical")
+            self.control_track(x["edge_id"], x["action"], x["minutes"], x.get("limit_kmh"))
+
+    def _prune_logs(self):
+        if len(self.arrivals_log) > 4000:
+            cutoff = self.sim_time - 180
+            self.arrivals_log = [a for a in self.arrivals_log if a[0] >= cutoff]
+
+    def area_stats(self) -> Dict[str, Dict]:
+        """For each zone and region: passenger arrivals at stops in the last
+        hour, how many were on time, and the delay rerouting has saved there."""
+        since = self.sim_time - 60
+        out: Dict[str, Dict] = {}
+
+        def buckets(station_id):
+            s = self._station_by_id.get(station_id)
+            if s is None:
+                return []
+            keys = [f"zone:{s.zone}"] if s.zone else []
+            return keys + ([f"region:{s.region}"] if s.region else [])
+
+        for at, station_id, late in self.arrivals_log:
+            if at < since:
+                continue
+            for k in buckets(station_id):
+                b = out.setdefault(k, {"arrivals": 0, "on_time": 0, "saved_min": 0.0})
+                b["arrivals"] += 1
+                b["on_time"] += late <= ON_TIME_TOLERANCE_MIN
+        for _at, station_id, saved in self.saved_log:
+            for k in buckets(station_id):
+                b = out.setdefault(k, {"arrivals": 0, "on_time": 0, "saved_min": 0.0})
+                b["saved_min"] += saved
+        for b in out.values():
+            b["saved_min"] = round(b["saved_min"])
+        return out
+
+    def start_demo(self, area_type: str, area_id: str) -> Dict:
+        """Reset, run the network up to a busy moment, and schedule the area's
+        scripted incident (see demos.py)."""
+        demo = DEMOS.get(f"{area_type}:{area_id}")
+        if demo is None or not self._geo:
+            return {"ok": False, "error": "There is no demo for this area."}
+        inc = demo["incident"]
+        by_ref = {s.ref: s.id for s in self.stations if s.ref}
+        a, b = (by_ref.get(c) for c in inc["between"])
+        self.reset()
+        warm = round(demo["warmup"] / self.SUBSTEP_MIN)
+        for _ in range(warm):
+            self._substep(self.SUBSTEP_MIN)
+        path = self._safe_path(a, b, avoid_freight_only=True) if a and b else None
+        if not path or len(path) < 2:
+            return {"ok": False, "error": "The demo's section is not on this network."}
+        edges = [self._find_edge(x, y) for x, y in zip(path, path[1:])]
+        # The section on that stretch that the most trains still have to run over.
+        use: Dict[str, int] = {}
+        for tr in self.trains:
+            rest = tr.route[tr.route_idx:]
+            pairs = {frozenset(p) for p in zip(rest, rest[1:])}
+            for e in edges:
+                if frozenset((e.from_id, e.to_id)) in pairs:
+                    use[e.id] = use.get(e.id, 0) + 1
+        edge = max(edges, key=lambda e: use.get(e.id, 0))
+        at = self.sim_time + inc["after"]
+        self.scheduled_incidents = [{"at": at, "edge_id": edge.id, "action": inc["action"],
+                                     "minutes": inc["minutes"], "limit_kmh": inc.get("limit_kmh"),
+                                     "label": inc["label"]}]
+        self.demo = {"area": {"type": area_type, "id": area_id}, "title": demo["title"], "text": demo["text"],
+                     "incident": inc["label"], "incident_at": at, "edge_id": edge.id}
+        self.speed_mult = demo.get("speed", 2)
+        self.running = True
+        self._log(f"DEMO — {demo['title']}. {inc['label']} at {fmt_clock(at)}.", "info")
+        return {"ok": True, **self.demo}
 
     def _maybe_clear_disaster(self):
         """Clear any incidents whose timer has elapsed. Several may be due on
@@ -1625,12 +1973,15 @@ class SimulationEngine:
             still_covered = edge_id in still_blocked_edge_ids
 
             if edge and not still_covered:
+                was_restriction = d.get("incident_type") == "speed_restriction"
                 edge.blocked = False
+                edge.caution = 0.0
                 edge.incident_type = ""
                 # Trains stopped on it are released by _enforce_blocked_sections(),
                 # which step() runs straight after this.
                 self._ahead_logged = {k for k in self._ahead_logged if not k.endswith(f":{edge_id}")}
-                self._log(f"Track {label} cleared. Direct service restored.", "info")
+                self._log(f"Speed restriction on {label} lifted." if was_restriction
+                          else f"Track {label} cleared. Direct service restored.", "info")
             elif edge:
                 # Another still-active incident record covers this same edge;
                 # keep it physically blocked and reflect the surviving
@@ -1641,9 +1992,6 @@ class SimulationEngine:
                 self._log(f"One incident on {label} cleared; another incident on this track remains active.", "warning")
 
     # ---------------- platform helpers ----------------
-    def _dwell_ticks(self, train_type: str) -> int:
-        return MIN_DWELL_TICKS.get(train_type, DEFAULT_DWELL_TICKS)
-
     def _acquire_platform(self, station_id: str, train_id: str) -> bool:
         occ = self.platform_occupancy.setdefault(station_id, set())
         if train_id in occ:
@@ -1785,7 +2133,7 @@ class SimulationEngine:
             "routing": routing,
             "counts": counts, "junction_locks": self.junction_locks,
             "junction_signal": {
-                sid: (self.junction_locks.get(sid, 0) > self.tick_count) for sid in getattr(self, "junction_station_ids", JUNCTION_STATION_IDS)
+                sid: (self.junction_locks.get(sid, 0) > self.sim_time) for sid in getattr(self, "junction_station_ids", JUNCTION_STATION_IDS)
             },
             "stations": [s.to_dict() for s in self.stations],
             "edges": [e.to_dict() for e in self.edges],
