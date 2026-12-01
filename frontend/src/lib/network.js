@@ -246,6 +246,11 @@ const WAITING = {
 };
 
 export function trainStatusText(t) {
+  if (t.type === "emergency") {
+    if (t.relief_working) return "Working at the incident until the section reopens";
+    if (t.status === "available") return "Standing by for the next incident";
+    if (t.returning_home && t.status === "running") return "Returning to base";
+  }
   switch (t.status) {
     case "scheduled": return "Not yet departed";
     case "running": return t.manual_hold ? "Running; to be held at the next station" : "Running";
@@ -278,6 +283,28 @@ export function stopsAhead(train) {
   return sched
     .filter(([id]) => ahead.has(id))
     .map(([id, due]) => ({ id, due, expected: due + late, late }));
+}
+
+/** The relief train sent to a closed section, while it is on its way or working there. */
+export function reliefFor(trains, edgeId) {
+  return (trains || []).find((t) => t.type === "emergency" && t.mission_edge === edgeId
+    && !t.returning_home && t.status !== "available" && t.status !== "completed");
+}
+
+/** "on its way from Kalyan Junction, due 08:09" or "working at Titwala until the section reopens". */
+export function reliefStatus(t, topo) {
+  const route = t.route || [];
+  if (t.relief_working) return `working at ${stationName(topo, route[route.length - 1])} until the section reopens`;
+  if (!t.started) return `setting out from ${stationName(topo, route[0])}`;
+  const arrival = stopsAhead(t).pop();
+  return `on its way from ${stationName(topo, route[0])}${arrival ? `, due ${fmtClock(arrival.expected)}` : ""}`;
+}
+
+/** Message after closing a section: what was done, and the relief train sent to it. */
+export function closedMessage(topo, what) {
+  return (r) => (r?.relief_train
+    ? `${what} Relief train ${r.relief_train} is on its way from ${stationName(topo, r.relief_from)}.`
+    : what);
 }
 
 export function stationName(topo, id) {

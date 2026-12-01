@@ -1,7 +1,8 @@
 import { api } from "../api";
-import { edgeName, fmtClock, fmtDuration, fmtNum, incidentLabel } from "../lib/network";
+import ReliefNote from "../components/ReliefNote";
+import { closedMessage, edgeName, fmtClock, fmtDuration, fmtNum, incidentLabel } from "../lib/network";
 
-const LEVEL = { critical: "danger", warning: "caution", reroute: "route", arrive: "clear" };
+const LEVEL = { critical: "danger", emergency: "relief", warning: "caution", reroute: "route", arrive: "clear" };
 
 export default function Overview({ topo, meta, live, pick, act }) {
   const c = live?.counts || {};
@@ -56,6 +57,7 @@ export default function Overview({ topo, meta, live, pick, act }) {
                   <button type="button" className="btn btn-small" onClick={() => act(() => api.trackControl(d.edge_id, "clear"), d.incident_type === "speed_restriction" ? "Speed limit lifted." : "Section reopened.")}>
                     {d.incident_type === "speed_restriction" ? "Lift" : "Reopen"}
                   </button>
+                  <ReliefNote incident={d} trains={live?.trains} topo={topo} pick={pick} />
                 </li>
               );
             })}
@@ -66,7 +68,7 @@ export default function Overview({ topo, meta, live, pick, act }) {
             type="button"
             className="btn btn-danger"
             onClick={() => act(() => api.trackControl(demoEdge.id, meta.default_disaster_type === "track_failure" ? "track_failure" : "flood", 42),
-              `Flooded ${edgeName(topo, demoEdge)} for 42 minutes.`)}
+              closedMessage(topo, `Flooded ${edgeName(topo, demoEdge)} for 42 minutes.`))}
           >
             Flood {edgeName(topo, demoEdge)} for 42 min
           </button>

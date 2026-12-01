@@ -110,6 +110,8 @@ class Train:
     safety_hold: bool = False  # stopped where it is on a blocked section until the section reopens
     cargo: str = ""         # freight only: goods type being hauled this working
     quantity: float = 0.0   # freight only: tonnes being hauled this working
+    mission_edge: str = ""  # relief trains: the closed section they were sent to
+    relief_working: bool = False  # relief trains: at the site, working until the section reopens
     priority: int = field(init=False)
 
     _PRIORITY = {"emergency": 3, "passenger": 2, "freight": 1}

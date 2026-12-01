@@ -442,35 +442,59 @@ class SimulationEngine:
             self._log(f"⚠ {label} — {self._edge_label(edge_id)} is BLOCKED.", "critical")
         self._apply_blocked_edge_safety(edge)
         self._proactive_route_audit()
+        return {"ok": True, "edge_id": edge_id, "incident_type": incident_type,
+                **self._dispatch_relief(edge, silent)}
 
+    def _dispatch_relief(self, edge: Edge, silent: bool = False) -> Dict:
+        """Send a relief (emergency) train to a section that has just closed,
+        as the base model did for every flood and track failure: from the
+        timetabled terminal nearest the section to its nearer end. It works
+        there until the section reopens, then runs back and stands by for the
+        next incident. A relief unit standing by at that terminal goes first."""
+        on_way = next((t for t in self.trains if t.type == "emergency" and t.mission_edge == edge.id
+                       and not t.returning_home and t.status not in ("available", "completed")), None)
+        if on_way:
+            return {"relief_train": on_way.id, "relief_from": on_way.home_terminal}
         depot_id = self._relief_depot(edge)
-        candidates = [path for target in (edge.from_id, edge.to_id) if (path := self._safe_path(depot_id, target))]
+        candidates = [p for target in (edge.from_id, edge.to_id)
+                      if (p := self._safe_path(depot_id, target)) and len(p) > 1]
         if not candidates:
             if not silent:
-                self._log(f"No relief train can reach {self._edge_label(edge_id)} from "
+                self._log(f"No relief train can reach {self._edge_label(edge.id)} from "
                           f"{self._station_name(depot_id)} while it is blocked.", "warning")
-            return {"ok": True, "edge_id": edge_id, "incident_type": incident_type, "relief_train": None}
+            return {"relief_train": None, "relief_from": None}
         route = min(candidates, key=len)
-        relief_prefix = "E" if not self.server_code else f"E-{self.server_code.split('-')[0]}"
-        # Relief trains run a little below the network's usual passenger speed
-        # (0.14 against 0.16 on the demo networks).
-        relief = Train(id=f"{relief_prefix}-{300 + self._next_freight_seq}", type="emergency",
-                       route=route, speed=round(0.875 * self._typical_speed("passenger"), 3),
-                       dep_at=self.sim_time)
+        relief = next((t for t in self.trains if t.type == "emergency" and t.status == "available"
+                       and t.route and t.route[t.route_idx] == depot_id), None)
+        if relief is None:
+            relief_prefix = "E" if not self.server_code else f"E-{self.server_code.split('-')[0]}"
+            # Relief trains run a little below the network's usual passenger
+            # speed (0.14 against 0.16 on the demo networks).
+            relief = Train(id=f"{relief_prefix}-{300 + self._next_freight_seq}", type="emergency",
+                           route=route, speed=round(0.875 * self._typical_speed("passenger"), 3),
+                           dep_at=self.sim_time)
+            self._next_freight_seq += 1
+            self.trains.append(relief)
+        else:
+            relief.route, relief.base_route = route, list(route)
+            relief.route_idx, relief.progress = 0, 0.0
+            relief.status, relief.started, relief.dep_at = "scheduled", False, self.sim_time
+            relief.delay, relief.rerouted, relief.manual_route = 0.0, False, False
+            relief.returning_home, relief.relief_working = False, False
+            self._clear_waiting(relief)
         relief.home_terminal = depot_id
-        self._next_freight_seq += 1
-        self.trains.append(relief)
+        relief.mission_edge = edge.id
         self._prepare_train(relief)
         self.routing_stats["routes_calculated"] += 1
         self.routing_stats["route_requests"] += 1
         self.routing_stats["safe_routes"] += 1
         if not silent:
             self._log(
-                f"Relief train {relief.id} dispatched from {self._station_name(route[0])} to "
+                f"Relief train {relief.service_id} dispatched from {self._station_name(route[0])} to "
                 f"{self._station_name(route[-1])}: {self._route_text(route)}.",
                 "emergency",
             )
-        return {"ok": True, "edge_id": edge_id, "incident_type": incident_type, "relief_train": relief.id}
+        return {"relief_train": relief.id, "relief_from": depot_id}
 
     def control_track_multi(self, edge_ids: List[str], action: str, duration_min: float = 42,
                             limit_kmh: Optional[float] = None) -> Dict:
@@ -514,7 +538,7 @@ class SimulationEngine:
             self._log(f"⚠ {label} — {self._edge_label(edge_id)} is BLOCKED by dispatcher command.", "critical")
             self._apply_blocked_edge_safety(edge)
             self._proactive_route_audit()
-            return {"ok": True, "action": incident_type, "edge_id": edge_id}
+            return {"ok": True, "action": incident_type, "edge_id": edge_id, **self._dispatch_relief(edge)}
         if action == "clear":
             edge.blocked = False
             edge.caution = 0.0
@@ -933,6 +957,19 @@ class SimulationEngine:
 
     def _finish_working(self, tr: Train, final_station: str):
         """Handle completion of one working without removing the physical train."""
+        if tr.type == "emergency" and tr.mission_edge and not tr.returning_home:
+            site = self._edge_by_id.get(tr.mission_edge)
+            if site is not None and site.blocked:
+                # At the site: it works there, clear of the platforms, until
+                # the section reopens, and looks again every minute.
+                if not tr.relief_working:
+                    tr.relief_working = True
+                    self._release_platform(final_station, tr.id)
+                    self._log(f"Relief train {tr.service_id} at {self._station_name(final_station)}, working on "
+                              f"{self._edge_label(site.id)} until it reopens.", "emergency")
+                tr.turnaround_until = self.sim_time + 1.0
+                return
+            tr.relief_working = False
         self._release_platform(final_station, tr.id)
         tr.completed_services += 1
         tr.completed_arrivals += 1
@@ -954,6 +991,10 @@ class SimulationEngine:
                     tr.progress = 0.0
                     tr.returning_home = True
                     tr.status = "returning"
+                    # The run back is a new working with its own timetable.
+                    tr.delay = 0.0
+                    tr.dep_at = self.sim_time
+                    self._prepare_train(tr)
                     self._log(
                         f"{tr.service_id} completed relief work; {tr.unit_id} returning to "
                         f"{self._station_name(tr.home_terminal)}.",
@@ -961,6 +1002,7 @@ class SimulationEngine:
                     )
                     return
             tr.returning_home = False
+            tr.mission_edge = ""
             tr.status = "available"
             self._log(
                 f"{tr.unit_id} returned to {self._station_name(final_station)} and is AVAILABLE for emergency duty.",
@@ -1570,7 +1612,7 @@ class SimulationEngine:
             if tr.status == "arrived":
                 if self.sim_time >= tr.turnaround_until:
                     self._finish_working(tr, tr.route[tr.route_idx])
-                else:
+                if tr.status == "arrived":  # still turning round, or a relief train at work
                     continue
 
             if tr.status == "held":
@@ -2088,8 +2130,9 @@ class SimulationEngine:
         for t in self.trains:
             key = t.status if t.started else "scheduled"
             counts[key] = counts.get(key, 0) + 1
-        completed_count = sum(t.completed_arrivals for t in self.trains)
-        on_time_count = sum(t.on_time_arrivals for t in self.trains)
+        # Relief trains run to no timetable, so they do not count for punctuality.
+        completed_count = sum(t.completed_arrivals for t in self.trains if t.type != "emergency")
+        on_time_count = sum(t.on_time_arrivals for t in self.trains if t.type != "emergency")
         punctuality = round((on_time_count / completed_count) * 100, 1) if completed_count else None
         routing = dict(self.routing_stats)
         routing["blocked_tracks"] = sum(1 for e in self.edges if e.blocked)

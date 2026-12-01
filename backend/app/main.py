@@ -309,8 +309,9 @@ def _state_dynamic_payload(eng, full: bool = True, broadcast: bool = False) -> d
     for t in eng.trains:
         key = t.status if t.started else "scheduled"
         counts[key] = counts.get(key, 0) + 1
-    completed_count = sum(t.completed_arrivals for t in eng.trains)
-    on_time_count = sum(t.on_time_arrivals for t in eng.trains)
+    # Relief trains run to no timetable, so they do not count for punctuality.
+    completed_count = sum(t.completed_arrivals for t in eng.trains if t.type != "emergency")
+    on_time_count = sum(t.on_time_arrivals for t in eng.trains if t.type != "emergency")
     punctuality = round((on_time_count / completed_count) * 100, 1) if completed_count else None
     routing = dict(eng.routing_stats)
     routing["blocked_tracks"] = len(eng.disasters)

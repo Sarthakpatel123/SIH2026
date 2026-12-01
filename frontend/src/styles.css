@@ -942,8 +942,14 @@ h3 {
 }
 
 .incident-list .link-btn,
-.incident-list .muted {
+.incident-list .muted,
+.incident-relief {
   grid-column: 1;
+}
+
+.incident-relief {
+  margin-top: 2px;
+  color: var(--ink-2);
 }
 
 .incident-list .btn {
@@ -985,6 +991,7 @@ h3 {
 }
 
 .log li[data-level="danger"] { border-left-color: var(--danger); }
+.log li[data-level="relief"] { border-left-color: var(--danger); border-left-style: double; border-left-width: 4px; }
 .log li[data-level="caution"] { border-left-color: var(--caution); }
 .log li[data-level="route"] { border-left-color: var(--blue); }
 .log li[data-level="clear"] { border-left-color: var(--clear); }

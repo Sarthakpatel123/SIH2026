@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { api } from "../api";
 import WhatIf from "./WhatIf";
-import { edgeName, fmtClock, fmtDuration, fmtKm, fmtNum, incidentLabel, stationName } from "../lib/network";
+import {
+  closedMessage, edgeName, fmtClock, fmtDuration, fmtKm, fmtNum, incidentLabel, reliefFor, reliefStatus, stationName,
+} from "../lib/network";
 
 export default function TrackDetail({ edge, topo, live, act, pick }) {
   const [duration, setDuration] = useState(42);
@@ -13,6 +15,7 @@ export default function TrackDetail({ edge, topo, live, act, pick }) {
   const kind = edge.freight_only ? "Dedicated freight corridor" : LINES[Math.min(4, Math.max(1, edge.capacity))];
   const name = edgeName(topo, edge);
   const restricted = incident?.incident_type === "speed_restriction";
+  const relief = incident && !restricted ? reliefFor(trains, edge.id) : null;
 
   return (
     <div className="detail">
@@ -43,6 +46,21 @@ export default function TrackDetail({ edge, topo, live, act, pick }) {
             </span>
           ))}
         </dd>
+        {incident && !restricted && (
+          <>
+            <dt>Relief train</dt>
+            <dd>
+              {relief ? (
+                <>
+                  <button type="button" className="link-btn" onClick={() => pick({ type: "train", id: relief.id })}>
+                    {relief.service_id || relief.id}
+                  </button>
+                  {", "}{reliefStatus(relief, topo)}
+                </>
+              ) : "None can reach it while it is closed"}
+            </dd>
+          </>
+        )}
         {edge.vmax > 0 && (<><dt>Line speed</dt><dd>{edge.vmax} km/h</dd></>)}
         <dt>Signalling</dt>
         <dd>
@@ -76,14 +94,17 @@ export default function TrackDetail({ edge, topo, live, act, pick }) {
           </div>
           <div className="actions">
             <button type="button" className="btn btn-danger-solid"
-              onClick={() => act(() => api.trackControl(edge.id, "flood", duration), `Flooded ${name} for ${fmtDuration(duration)}.`)}>
+              onClick={() => act(() => api.trackControl(edge.id, "flood", duration),
+                closedMessage(topo, `Flooded ${name} for ${fmtDuration(duration)}.`))}>
               Flood section
             </button>
             <button type="button" className="btn btn-danger"
-              onClick={() => act(() => api.trackControl(edge.id, "track_failure", duration), `Track failure on ${name} for ${fmtDuration(duration)}.`)}>
+              onClick={() => act(() => api.trackControl(edge.id, "track_failure", duration),
+                closedMessage(topo, `Track failure on ${name} for ${fmtDuration(duration)}.`))}>
               Fail section
             </button>
           </div>
+          <p className="muted">Closing it sends a relief train from the nearest terminal. It works at the section until it reopens, then goes back.</p>
           <p className="muted">Or keep it open at a lower speed, as for fog, heavy rain or track work:</p>
           <div className="actions">
             {[30, 60].map((kmh) => (

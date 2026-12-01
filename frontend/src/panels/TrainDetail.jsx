@@ -3,7 +3,8 @@ import { api } from "../api";
 import StationPicker from "../components/StationPicker";
 import { trainWhere } from "./Fleet";
 import {
-  fmtClock, fmtDuration, fmtKm, fmtNum, onSection, stationName, stopsAhead, trainStatusText, trainTypeLabel, zoneName,
+  edgeName, fmtClock, fmtDuration, fmtKm, fmtNum, onSection, stationName, stopsAhead, trainStatusText, trainTypeLabel,
+  zoneName,
 } from "../lib/network";
 import { zonesAhead } from "../lib/zones";
 
@@ -31,6 +32,7 @@ export default function TrainDetail({ train, topo, act, pick, focusOn }) {
   const upcoming = stops.slice(0, 6).map((s) => ({ ...s, km: kmTo.get(s.id) ?? 0 }));
   const tone = held ? "is-danger" : train.status === "waiting" ? "is-caution" : "";
   const zones = topo.zones?.length ? zonesAhead(train, topo).filter((z) => topo.zoneByCode.has(z)) : [];
+  const mission = train.type === "emergency" && train.mission_edge ? topo.edgeById.get(train.mission_edge) : null;
 
   return (
     <div className="detail">
@@ -42,6 +44,16 @@ export default function TrainDetail({ train, topo, act, pick, focusOn }) {
 
       <dl className="facts">
         <dt>Status</dt><dd className={tone}>{train.started ? trainStatusText(train) : `Departs ${fmtClock(train.dep_at)}`}</dd>
+        {mission && (
+          <>
+            <dt>Sent to</dt>
+            <dd>
+              <button type="button" className="link-btn" onClick={() => pick({ type: "edge", id: mission.id })}>
+                {edgeName(topo, mission)}
+              </button>
+            </dd>
+          </>
+        )}
         <dt>Position</dt><dd>{trainWhere(train, topo)}</dd>
         {train.started && (<><dt>Speed</dt><dd>{train.kmh > 0 ? `${Math.round(train.kmh)} km/h` : "Standing"}{train.vmax ? `, top speed ${train.vmax} km/h` : ""}</dd></>)}
         <dt>Delay</dt><dd>{train.delay > 0.5 ? fmtDuration(train.delay) : "On time"}</dd>

@@ -141,7 +141,12 @@ Open <http://localhost:5173>. Vite proxies `/api` and `/ws` to port 8000.
   trains holding and once with auto-routing, each against the same period
   without the closure. It runs on a copy of the live network, so the live
   simulation keeps going meanwhile.
-- **Relief trains** for an incident set out from the nearest terminal.
+- **Relief trains.** Flooding or failing a section (from its page, a zone
+  or region page, or a demo) sends a relief train from the nearest terminal
+  to the section. It has right of way over other trains and may use the
+  freight corridors, works at the section until it reopens, then runs back
+  and stands by for the next incident. The section's page, the incident
+  lists and the relief train's own page show where it is.
 
 ## Architecture
 

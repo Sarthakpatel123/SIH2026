@@ -1,7 +1,10 @@
 import { useMemo, useState } from "react";
 import { api } from "../api";
 import { TrainRow } from "./Fleet";
-import { edgeName, fmtClock, fmtDuration, fmtKm, fmtNum, stationName, zoneName, incidentLabel } from "../lib/network";
+import ReliefNote from "../components/ReliefNote";
+import {
+  closedMessage, edgeName, fmtClock, fmtDuration, fmtKm, fmtNum, stationName, zoneName, incidentLabel,
+} from "../lib/network";
 import { areaTrains, busiestSection, edgeTouchesArea } from "../lib/zones";
 
 const KIND = { hub: "Major station", junction: "Junction", city: "Station", yard: "Yard", depot: "Depot" };
@@ -206,6 +209,7 @@ export default function AreaDetail({ type, area, topo, live, pick, focusOn, act 
                   <button type="button" className="btn btn-small" onClick={() => act(() => api.trackControl(d.edge_id, "clear"), d.incident_type === "speed_restriction" ? "Speed limit lifted." : "Section reopened.")}>
                     {d.incident_type === "speed_restriction" ? "Lift" : "Reopen"}
                   </button>
+                  <ReliefNote incident={d} trains={live?.trains} topo={topo} pick={pick} />
                 </li>
               );
             })}
@@ -219,7 +223,8 @@ export default function AreaDetail({ type, area, topo, live, pick, focusOn, act 
               type="button"
               className="btn btn-danger"
               onClick={() => {
-                act(() => api.trackControl(busiest.edge.id, "flood", FLOOD_MIN), `Flooded ${busiestName} for ${FLOOD_MIN} minutes.`);
+                act(() => api.trackControl(busiest.edge.id, "flood", FLOOD_MIN),
+                  closedMessage(topo, `Flooded ${busiestName} for ${FLOOD_MIN} minutes.`));
                 focusOn({ type: "edge", id: busiest.edge.id });
               }}
             >
