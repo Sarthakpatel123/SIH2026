@@ -2,7 +2,7 @@ import { api } from "../api";
 import ReliefNote from "../components/ReliefNote";
 import { closedMessage, edgeName, fmtClock, fmtDuration, fmtNum, incidentLabel } from "../lib/network";
 
-const LEVEL = { critical: "danger", emergency: "relief", warning: "caution", reroute: "route", arrive: "clear" };
+const LEVEL = { critical: "danger", emergency: "relief", warning: "caution", reroute: "route", precedence: "route", arrive: "clear" };
 
 export default function Overview({ topo, meta, live, pick, act }) {
   const c = live?.counts || {};
@@ -84,6 +84,9 @@ export default function Overview({ topo, meta, live, pick, act }) {
           Auto-routing is <b>{live?.optimization_on ? "on" : "off"}</b>.{" "}
           {fmtNum(routing.successful_reroutes)} successful reroute{routing.successful_reroutes === 1 ? "" : "s"}
           {routing.failed_reroutes ? `, ${fmtNum(routing.failed_reroutes)} failed` : ""}.
+          {routing.precedence > 0 && (
+            <> {fmtNum(routing.precedence)} time{routing.precedence === 1 ? "" : "s"} a train gave way to a higher-priority one.</>
+          )}
         </p>
         {routing.long_waits?.length > 0 && (
           <ul className="plain-list">

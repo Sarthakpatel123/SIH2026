@@ -63,6 +63,20 @@ TRAIN_CLASSES = [
 MAIL_EXPRESS_CLASS = ("Mail/Express", 110, 2.0, 1.5, 20.0, "major")
 FREIGHT_CLASS = ("Freight", 100, 0.0, 3.0, 20.0, "none")  # 75 km/h off the freight corridors
 RELIEF_CLASS = ("Relief train", 100, 0.0, 1.0, 5.0, "none")
+# Precedence, as section controllers give it: relief trains, then premium
+# trains, mail and express, fast locals, other locals and passenger trains,
+# then freight. When trains compete for a track the higher one goes first,
+# and a lower one ready to leave a station waits there for a higher one that
+# would otherwise be held up behind it (_precedence_for).
+CLASS_PRIORITY = {
+    "Relief train": 6,
+    "Gatimaan Express": 5, "Vande Bharat": 5, "Rajdhani": 5, "Shatabdi": 5, "Duronto": 5, "Tejas Express": 5,
+    "Mail/Express": 4,
+    "Fast local": 3,
+    "Suburban local": 2, "MEMU": 2, "DEMU": 2, "Passenger": 2,
+    "Freight": 1,
+}
+PRIORITY_WEIGHT = {1: 1, 2: 2, 3: 4, 4: 8, 5: 16, 6: 32}  # each level counts double the one below
 FREIGHT_LINE_KMH = 75.0
 # Trains average about 72% of the line or train top speed between stops
 # (acceleration, curves, signals, permanent restrictions). Calibrated so
@@ -151,13 +165,14 @@ class SimulationEngine:
         self._reroute_after: Dict[str, int] = {}  # train id -> first tick it may try another congestion reroute
         self._safety_logged: Set[str] = set()  # "train:section" safety stops already logged
         self._ahead_logged: Set[str] = set()   # "train:section" blocked-ahead notices already logged
-        self._no_detour: Set[tuple] = set()    # (train, working, section) searched in vain since the last closure change
+        # (train, working, section) -> minute until which its wait-or-detour decision stands (_settle)
+        self._no_detour: Dict[tuple, float] = {}
         self.scheduled_incidents: List[Dict] = []  # demo incidents waiting for their moment
         self.demo: Optional[Dict] = None           # the demo running, if any
         self.arrivals_log: List[tuple] = []        # (minute, station, minutes late) for passenger stops
         self.saved_log: List[tuple] = []           # (minute, station, minutes saved) by detours
         self._freight_cycle = self._timetabled_freight()
-        self.routing_stats = {"route_requests": len(self.trains), "safe_routes": len(self.trains), "failed_routes": 0, "routes_calculated": len(self.trains), "successful_reroutes": 0, "failed_reroutes": 0, "manual_routes": 0}
+        self.routing_stats = {"route_requests": len(self.trains), "safe_routes": len(self.trains), "failed_routes": 0, "routes_calculated": len(self.trains), "successful_reroutes": 0, "failed_reroutes": 0, "manual_routes": 0, "precedence": 0}
         self._log(f"[{self.server_name}] Simulation initialized. {len(self.stations)} stations, {len(self.edges)} track segments, {len(self.trains)} scheduled services.", "info")
 
     def _setup_services(self):
@@ -309,13 +324,13 @@ class SimulationEngine:
         self._reroute_after = {}
         self._safety_logged = set()
         self._ahead_logged = set()
-        self._no_detour = set()
+        self._no_detour = {}
         self.scheduled_incidents = []
         self.demo = None
         self.arrivals_log = []
         self.saved_log = []
         self._freight_cycle = self._timetabled_freight()
-        self.routing_stats = {"route_requests": len(self.trains), "safe_routes": len(self.trains), "failed_routes": 0, "routes_calculated": len(self.trains), "successful_reroutes": 0, "failed_reroutes": 0, "manual_routes": 0}
+        self.routing_stats = {"route_requests": len(self.trains), "safe_routes": len(self.trains), "failed_routes": 0, "routes_calculated": len(self.trains), "successful_reroutes": 0, "failed_reroutes": 0, "manual_routes": 0, "precedence": 0}
         self._log(f"[{self.server_name}] Simulation reset.", "info")
 
     def _timetabled_freight(self) -> Dict[str, tuple]:
@@ -372,7 +387,7 @@ class SimulationEngine:
         clone._reroute_after = dict(self._reroute_after)
         clone._safety_logged = set(self._safety_logged)
         clone._ahead_logged = set(self._ahead_logged)
-        clone._no_detour = set(self._no_detour)
+        clone._no_detour = dict(self._no_detour)
         clone._freight_cycle = dict(self._freight_cycle)
         clone.routing_stats = copy.deepcopy(self.routing_stats)
         return clone
@@ -619,7 +634,7 @@ class SimulationEngine:
                     tr.waiting_reason = ""
                     tr.status = "scheduled" if not tr.started else "waiting"
                     continue
-                self._no_detour.add((tr.id, tr.service_id, edge.id))
+                self._settle((tr.id, tr.service_id, edge.id, "at"), outcome)
                 if outcome == "no_path":
                     self.routing_stats["route_requests"] += 1
                     self.routing_stats["routes_calculated"] += 1
@@ -1088,6 +1103,7 @@ class SimulationEngine:
     def _clear_waiting(self, tr: Train):
         tr.waiting_since = 0.0
         tr.waiting_reason = ""
+        tr.giving_way_to = ""
 
     def _waiting_minutes(self, tr: Train) -> float:
         if tr.waiting_since <= 0:
@@ -1233,16 +1249,60 @@ class SimulationEngine:
         ends = [d["clear_at"] for d in self.disasters if d.get("active") and d.get("edge_id") == edge.id]
         return max(0.0, max(ends) - self.sim_time) if ends else 0.0
 
+    DETOUR_RETRY_MIN = 5.0  # simulated minutes before a train waiting for a closed section weighs a detour again
+
+    def _queue_minutes(self, tr: Train, edge: Edge, frm: str) -> float:
+        """Once a closed section reopens, the trains already lined up for it go
+        first: any stopped on it run off the rest of it, then those waiting at
+        its ends enter one by one (from both ends of a single line; only from
+        this end where each direction has its own track). Minutes until `tr`,
+        entering from station `frm`, gets its turn after reopening.
+
+        Leaving these out made a train decide to wait "until the reopening" at
+        a single line with another train stuck on it, and then stand there for
+        the hour that train took to crawl off the section."""
+        single = edge.capacity <= 1
+        tracks = 1 if single else max(1, edge.capacity // 2)
+        total = 0.0
+        for t in self.trains:
+            if t is tr or t.status in ("available", "arrived", "completed"):
+                continue
+            a, b = t.current_leg()
+            if not a or not b or not edge.connects(a, b) or (not single and a != frm):
+                continue
+            if t.progress > 0:
+                km = edge.length * (1.0 - t.progress)
+            elif t.waiting_reason == "blocked_ahead" and not (0 < tr.waiting_since < t.waiting_since):
+                km = edge.length  # queued before tr: it waited first, or tr is not waiting yet
+            else:
+                continue
+            if edge.auto_signal:
+                km = min(km, self.BLOCK_KM)  # the next train may follow a block behind
+            total += km / self._run_speed(t, edge, caution=False)
+        return total / tracks
+
+    def _settle(self, key: tuple, outcome: str):
+        """Remember a wait-or-detour decision. It stands until a section closes
+        or reopens, which empties the record, except a decision to wait for a
+        closed section: that is weighed again every DETOUR_RETRY_MIN, since the
+        queue in front of the train changes while it waits."""
+        again = self.DETOUR_RETRY_MIN if outcome == "wait" else float("inf")
+        self._no_detour[key] = self.sim_time + again
+
+    def _settled(self, key: tuple) -> bool:
+        return self._no_detour.get(key, float("-inf")) > self.sim_time
+
     def _divert_around(self, tr: Train, edge: Edge, edge_idx: int, splice_idx: int) -> str:
         """Take a detour round the closed section at route[edge_idx], from
         route[splice_idx], if it pays.
 
         Returns "diverted" when the train now runs a route that avoids the
-        section; "wait" when carrying on and waiting for the section to reopen
-        loses less time than the detour, which includes a train that will only
-        get there after it has reopened; "no_path" when there is no way round.
-        The detour's extra running time counts as delay, since the train will
-        arrive that much later.
+        section; "after_reopen" when it will only get there after the section
+        has reopened and the trains queued for it have gone; "wait" when
+        waiting for its turn loses less time than the detour; "no_path" when
+        there is no way round. The wait counts the closure still to run and
+        the queue for the section (_queue_minutes). The detour's extra running
+        time counts as delay, since the train will arrive that much later.
 
         Before this, every train with a closed section anywhere on its route
         was diverted at once: a train still in Kerala took a long detour round
@@ -1252,13 +1312,16 @@ class SimulationEngine:
         start, destination = tr.route[splice_idx], tr.route[-1]
         if start == destination:
             return "no_path"
+        wait = (self._minutes_until_reopen(edge) + self._queue_minutes(tr, edge, tr.route[edge_idx])
+                - self._minutes_to(tr, edge_idx))
+        if wait <= 0:
+            return "after_reopen"
         alt = self._forward_alt_path(self.edges, start, destination, avoid_edge_id=edge.id,
                                      already_visited=set(tr.route[:splice_idx]), train_type=tr.type)
         if not alt or len(alt) < 2:
             return "no_path"
         extra = max(0.0, self._path_minutes(tr, alt) - self._path_minutes(tr, tr.route[splice_idx:]))
-        wait = self._minutes_until_reopen(edge) - self._minutes_to(tr, edge_idx)
-        if wait <= 0 or extra >= wait:
+        if extra >= wait:
             return "wait"
         # Keep the ground already covered, and the section in progress, so
         # route_idx and progress still describe where the train is.
@@ -1295,13 +1358,14 @@ class SimulationEngine:
             # A train part-way along its current section runs on to the
             # station ahead and takes any detour from there.
             splice_idx = tr.route_idx + 1 if tr.progress > 0 else tr.route_idx
-            if self._divert_around(tr, edge, idx, splice_idx) == "diverted":
+            outcome = self._divert_around(tr, edge, idx, splice_idx)
+            if outcome == "diverted":
                 tr.waiting_since = 0.0
                 tr.waiting_reason = ""
                 if tr.progress <= 0:
                     tr.status = "scheduled" if not tr.started else "waiting"
             else:
-                self._no_detour.add((tr.id, tr.service_id, edge.id))
+                self._settle((tr.id, tr.service_id, edge.id), outcome)
 
     # ---------------- core tick ----------------
     def _blocked_edge_for_train(self, tr):
@@ -1391,17 +1455,20 @@ class SimulationEngine:
                 return False
 
             # At the entrance of a blocked section: never enter it. Divert if
-            # that beats waiting for it to reopen. A decision stands until a
-            # section closes or reopens, which empties _no_detour.
-            key = (tr.id, tr.service_id, current_block.id)
-            if self.optimization_on and not tr.manual_route and not tr.manual_hold and key not in self._no_detour:
-                if self._divert_around(tr, current_block, tr.route_idx, tr.route_idx) == "diverted":
+            # that beats waiting for its turn after it reopens; a train that
+            # waits weighs the detour again every few minutes (_settle). The
+            # decision made on the way ("it will have reopened by then") does
+            # not carry over: the train is here and the section is not open.
+            key = (tr.id, tr.service_id, current_block.id, "at")
+            if self.optimization_on and not tr.manual_route and not tr.manual_hold and not self._settled(key):
+                outcome = self._divert_around(tr, current_block, tr.route_idx, tr.route_idx)
+                if outcome == "diverted":
                     tr.safety_hold = False
                     tr.waiting_reason = ""
                     tr.waiting_since = 0.0
                     tr.status = "scheduled" if not tr.started else "waiting"
                     return False
-                self._no_detour.add(key)
+                self._settle(key, outcome)
 
             tr.status = "waiting"
             tr.waiting_reason = "blocked_ahead"
@@ -1415,18 +1482,19 @@ class SimulationEngine:
         if found is not None:
             idx, ahead = found
             key = (tr.id, tr.service_id, ahead.id)
-            if self.optimization_on and not tr.manual_route and not tr.manual_hold and key not in self._no_detour:
+            if self.optimization_on and not tr.manual_route and not tr.manual_hold and not self._settled(key):
                 # A train part-way along its current section runs on to the
                 # station ahead and takes any detour from there.
                 splice_idx = tr.route_idx + 1 if tr.progress > 0 else tr.route_idx
-                if self._divert_around(tr, ahead, idx, splice_idx) == "diverted":
+                outcome = self._divert_around(tr, ahead, idx, splice_idx)
+                if outcome == "diverted":
                     tr.safety_hold = False
                     tr.waiting_reason = ""
                     tr.waiting_since = 0.0
                     if tr.progress <= 0:
                         tr.status = "scheduled" if not tr.started else "waiting"
                     return False
-                self._no_detour.add(key)
+                self._settle(key, outcome)
 
             # Carrying on: the section is not in the train's way yet. It
             # keeps running and, if the section is still closed when it gets
@@ -1502,6 +1570,7 @@ class SimulationEngine:
                 spec = next((c[1:] for c in TRAIN_CLASSES if c[0] in name), MAIL_EXPRESS_CLASS)
             label, vmax, dwell, penalty, turnaround, stops = spec
             tr.cls, tr.vmax, tr.dwell, tr.stop_penalty, tr.turnaround = label, float(vmax), dwell, penalty, turnaround
+            tr.priority = CLASS_PRIORITY.get(label, tr.priority)
             tr.run_factor = CLASS_RUNNING.get(label, RUNNING_FACTOR)
             tr.speed = round(vmax * tr.run_factor / 60, 3)
             if stops == "all":
@@ -1678,6 +1747,120 @@ class SimulationEngine:
         self._enforce_blocked_sections()
         self._prune_logs()
 
+    # ---------------- precedence: who goes first ----------------
+    PRECEDENCE_MAX_HOLD_MIN = 20.0  # longest a train is kept at one station for higher-priority trains
+    PRECEDENCE_HORIZON = 10         # stations ahead of each train searched for the section in question
+
+    @staticmethod
+    def _index_pair(route, start: int, stop: int, a: str, b: str) -> Optional[int]:
+        """First k in [start, stop) with route[k] == a and route[k + 1] == b."""
+        k = start
+        while k < stop:
+            try:
+                k = route.index(a, k, stop)
+            except ValueError:
+                return None
+            if route[k + 1] == b:
+                return k
+            k += 1
+        return None
+
+    def _eta_to_enter(self, h: Train, j: int) -> Optional[float]:
+        """Minutes until train h is ready to enter the section that starts at
+        route[j]: running there, with its stops, then its stop there if any."""
+        if j == h.route_idx:
+            if h.progress > 0:
+                return None  # already on it
+            t = max(0.0, h.dwell_until - self.sim_time)
+        else:
+            t = self._path_minutes(h, h.route[h.route_idx:j + 1], h.progress)
+            if h.progress <= 0:
+                t += max(0.0, h.dwell_until - self.sim_time)
+            if self._stops_at(h, h.route[j]):
+                t += h.dwell + h.stop_penalty
+        if not h.started:
+            t += max(0.0, h.dep_at - self.sim_time)
+        return t
+
+    def _precedence_for(self, tr: Train, frm: str, edge: Edge):
+        """Precedence, as a section controller gives it. A train about to leave
+        station `frm` onto `edge` waits there when a higher-priority train
+        would otherwise be held up behind it: following it on the same track
+        where it cannot pass, or waiting at the far end of a single line to
+        cross. It waits when the minutes the other train saves, weighted by
+        priority (PRIORITY_WEIGHT), outweigh its own; for no more than
+        PRECEDENCE_MAX_HOLD_MIN at one station; and only where the station
+        has a line free for it to wait on, and another for the other train if
+        that stops there too.
+
+        Returns (train to go first, "pass" or "cross"), or None."""
+        if tr.priority >= max(PRIORITY_WEIGHT) or tr.route_idx + 1 >= len(tr.route):
+            return None
+        single = edge.capacity <= 1
+        if not single and edge.capacity // 2 > 1:
+            return None  # a spare track each way: a faster train overtakes on it
+        held = self._waiting_minutes(tr) if tr.waiting_reason == "precedence" else 0.0
+        if held >= self.PRECEDENCE_MAX_HOLD_MIN:
+            return None
+        to = tr.route[tr.route_idx + 1]
+        occupied = self.platform_occupancy.get(frm, set())
+        spare = self._station_platforms(frm) - len(occupied) - (0 if tr.id in occupied else 1)
+        if spare < 0:
+            return None  # nowhere to wait off the running line
+        v_t = self._run_speed(tr, edge, caution=False)
+        occ_t = edge.length / v_t
+        w_t = PRIORITY_WEIGHT.get(tr.priority, 1)
+        best, best_gain = None, 0.0
+        for h in self.trains:
+            if (h is tr or h.priority <= tr.priority or h.status in ("available", "arrived", "completed", "held")
+                    or h.safety_hold or h.manual_hold
+                    or h.waiting_reason in ("blocked_ahead", "safety_hold", "precedence")):
+                continue
+            r, i = h.route, h.route_idx
+            stop = min(len(r) - 1, i + self.PRECEDENCE_HORIZON)
+            j = self._index_pair(r, i, stop, frm, to)
+            kind = "pass"
+            if j is None and single:
+                j = self._index_pair(r, i, stop, to, frm)
+                kind = "cross"
+            if j is None:
+                continue
+            eta = self._eta_to_enter(h, j)
+            if eta is None or eta > 45:
+                continue
+            v_h = self._run_speed(h, edge, caution=False)
+            occ_h = edge.length / v_h
+            if kind == "pass" and edge.auto_signal and not single:
+                loss = occ_t + self.BLOCK_KM / v_t - (eta + occ_h)  # it would trail us a block behind
+                cost = eta + self.BLOCK_KM / v_h                    # we follow it a block behind
+            else:
+                loss = occ_t - eta    # it would wait for us to clear the section
+                cost = eta + occ_h    # we wait for it to clear the section
+            if loss < 1.0 or held + cost > self.PRECEDENCE_MAX_HOLD_MIN:
+                continue
+            arrives_here = self._stops_at(h, frm) or (kind == "cross" and j + 2 == len(r))
+            if arrives_here and spare < 1:
+                continue  # it needs a platform here as well
+            gain = PRIORITY_WEIGHT.get(h.priority, 1) * loss - w_t * cost
+            if gain > best_gain:
+                best, best_gain = (h, kind), gain
+        return best
+
+    def _give_way(self, tr: Train, found, station: str, dt: float):
+        """Keep `tr` at `station` while the train found by _precedence_for goes first."""
+        h, kind = found
+        first = tr.waiting_reason != "precedence" or tr.giving_way_to != h.service_id
+        self._set_waiting(tr, "precedence", dt)
+        tr.giving_way_to = h.service_id
+        tr.kmh = 0.0
+        if first:
+            self.routing_stats["precedence"] = self.routing_stats.get("precedence", 0) + 1
+            self._log(
+                f"PRECEDENCE — {tr.service_id} ({tr.cls or tr.type}) waits at {self._station_name(station)} "
+                f"for {h.service_id} ({h.cls or h.type}) to {kind}.",
+                "precedence",
+            )
+
     def _try_depart(self, tr: Train, frm: str, edge: Edge, dt: float,
                     pending_edges: Dict[str, List[Train]], pending_platforms: Dict[str, List[Train]]) -> bool:
         """Checks before a train standing at a station may enter the next
@@ -1704,6 +1887,10 @@ class SimulationEngine:
             pending_edges.setdefault(self._track_key(tr, edge), []).append(tr)
             self._set_waiting(tr, "congestion", dt)
             self._try_auto_reroute_waiting(tr, "congestion")
+            return False
+        give = self._precedence_for(tr, frm, edge)
+        if give:
+            self._give_way(tr, give, frm, dt)
             return False
         self._enter(tr, frm, edge)
         return True
@@ -1763,6 +1950,12 @@ class SimulationEngine:
                     or (station in JUNCTION_STATION_IDS and not self._junction_available(station))):
                 self._set_waiting(tr, "congestion", 0.0)  # stands at the signal
                 tr.kmh = 0.0
+                return
+            give = self._precedence_for(tr, station, nxt)
+            if give:
+                # Into a loop here, to let the higher-priority train go first.
+                self._acquire_platform(station, tr.id)
+                self._give_way(tr, give, station, 0.0)
                 return
             self._enter(tr, station, nxt)
 
@@ -1870,7 +2063,8 @@ class SimulationEngine:
 
     def _resolve_contention(self, pending_edges: Dict[str, List[Train]], pending_platforms: Dict[str, List[Train]]):
         """Trains queued for the same track or platform: the optimizer picks
-        who goes first, by priority (relief, passenger, freight)."""
+        who goes first, by priority (CLASS_PRIORITY: relief, premium, mail and
+        express, locals and passenger trains, freight)."""
         resources: Dict[str, Dict] = {}
         for key, waiters in pending_edges.items():
             edge = self._edge_by_id.get(key.split("|", 1)[0])
@@ -1905,6 +2099,10 @@ class SimulationEngine:
                         or self._find_edge(frm, to) is not edge or not self._can_enter(winner, edge)
                         or winner.manual_hold or self.sim_time < winner.dwell_until
                         or not self._proactive_dispatch_check(winner)):
+                    continue
+                give = self._precedence_for(winner, frm, edge)
+                if give:
+                    self._give_way(winner, give, frm, 0.0)
                     continue
                 self._enter(winner, frm, edge)
 

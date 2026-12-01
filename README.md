@@ -108,6 +108,20 @@ Open <http://localhost:5173>. Vite proxies `/api` and `/ws` to port 8000.
   track. Mumbai and NCR's double lines have automatic signalling, so trains
   follow each other a block (1.2 km) apart and never overtake on one track.
   Elsewhere one train per track is allowed between two stations.
+- **Priority and precedence.** Trains rank, highest first: relief trains;
+  Rajdhani, Shatabdi, Vande Bharat, Gatimaan, Duronto and Tejas; mail and
+  express; fast locals; other locals, MEMUs, DEMUs and passenger trains;
+  freight. When trains want the same track or platform, the higher one goes
+  first. As section controllers give precedence, a lower-priority train about
+  to leave a station waits there when a higher-priority train would otherwise
+  be held up behind it, or at the far end of a single line, and the higher one
+  goes first. It waits only when the minutes the other train saves, weighted by
+  priority (each rank counts double the one below), outweigh its own, for at
+  most 20 minutes at one station, and only where the station has a line for it
+  to wait on. Over a simulated day on the national network this cuts premium
+  trains' average delay from 15 to 4 minutes and mail and express trains' from
+  24 to 12, for a few minutes more on locals and freight. A train's page shows
+  its priority, and a train giving way says which train it waits for.
 - **Timetables.** Every working has a timetable. A train's page shows each
   next stop's due time and, when it is late, its expected time; a station's
   page shows an arrivals board.
@@ -127,8 +141,12 @@ Open <http://localhost:5173>. Vite proxies `/api` and `/ws` to port 8000.
   waits there until the section reopens, by its timer or with **Reopen**. It
   never jumps back to the station behind it.
 - Trains heading for a closed section take a detour only when the detour
-  beats waiting for the section to reopen. A train that will only get there
-  after it has reopened keeps its route. Without auto-routing, trains wait at
+  beats waiting for their turn on it: the time until it reopens plus the
+  trains that will use it first (any stopped on it, and those already
+  waiting at its ends, from both ends of a single line). A train that will
+  only get there after it has reopened and the queue has gone keeps its
+  route. A train waiting at a closed section weighs the detour again every
+  five minutes, as the queue changes. Without auto-routing, trains wait at
   the station before the section.
 - **Hold train** stops a train at the station it is at, or at the next one if
   it is between stations. **Reroute train** works the same way: a train

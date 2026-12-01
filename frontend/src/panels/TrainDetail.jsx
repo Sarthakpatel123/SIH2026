@@ -3,8 +3,8 @@ import { api } from "../api";
 import StationPicker from "../components/StationPicker";
 import { trainWhere } from "./Fleet";
 import {
-  edgeName, fmtClock, fmtDuration, fmtKm, fmtNum, onSection, routePoints, stationName, stopsAhead, trainStatusText,
-  trainTypeLabel, zoneName,
+  edgeName, fmtClock, fmtDuration, fmtKm, fmtNum, onSection, priorityText, routePoints, stationName, stopsAhead,
+  trainStatusText, trainTypeLabel, zoneName,
 } from "../lib/network";
 import { zonesAhead } from "../lib/zones";
 
@@ -110,6 +110,7 @@ export default function TrainDetail({ train, topo, act, pick, focusOn }) {
         <dt>Position</dt><dd>{trainWhere(train, topo)}</dd>
         {train.started && (<><dt>Speed</dt><dd>{train.kmh > 0 ? `${Math.round(train.kmh)} km/h` : "Standing"}{train.vmax ? `, top speed ${train.vmax} km/h` : ""}</dd></>)}
         <dt>Delay</dt><dd>{train.delay > 0.5 ? fmtDuration(train.delay) : "On time"}</dd>
+        {priorityText(train) && (<><dt>Priority</dt><dd>{priorityText(train)}</dd></>)}
         <dt>Still to run</dt><dd>{fmtKm(km)}, {stops.length} {stops.length === 1 ? "stop" : "stops"}{train.stops_all ? "" : `, passing ${Math.max(0, route.length - 1 - idx - stops.length)} stations`}</dd>
         {train.type === "freight" && train.cargo && (<><dt>Load</dt><dd>{fmtNum(train.quantity)} t of {train.cargo.toLowerCase()}</dd></>)}
         {train.rerouted && (<><dt>Route</dt><dd>Diverted around a blocked or congested section</dd></>)}

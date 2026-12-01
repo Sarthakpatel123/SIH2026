@@ -112,9 +112,10 @@ class Train:
     quantity: float = 0.0   # freight only: tonnes being hauled this working
     mission_edge: str = ""  # relief trains: the closed section they were sent to
     relief_working: bool = False  # relief trains: at the site, working until the section reopens
-    priority: int = field(init=False)
+    giving_way_to: str = ""  # service a train waits at a station for, to let it pass or cross first
+    priority: int = field(init=False)  # 6 relief ... 1 freight; on the national network set by class
 
-    _PRIORITY = {"emergency": 3, "passenger": 2, "freight": 1}
+    _PRIORITY = {"emergency": 6, "passenger": 3, "freight": 1}  # demo networks, which have no classes
 
     def __post_init__(self):
         self.priority = self._PRIORITY.get(self.type, 1)

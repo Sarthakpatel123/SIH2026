@@ -322,7 +322,28 @@ const WAITING = {
   interlocking: "Waiting for the junction to clear",
   route: "Waiting for the junction to clear",
   invalid_route: "Waiting for a route",
+  precedence: "Giving way to a higher-priority train",
 };
+
+/** Precedence on the line, highest first (the backend's CLASS_PRIORITY). */
+const PRIORITY = {
+  6: "Highest: relief train",
+  5: "Very high: premium train",
+  4: "High: mail or express",
+  3: "Medium",
+  2: "Normal: local or passenger train",
+  1: "Low: freight",
+};
+
+export function priorityText(t) {
+  return PRIORITY[t.priority] || "";
+}
+
+/** "12310 RAJENDRA NAGAR RAJDHANI" as "12310 Rajendra Nagar Rajdhani"; other ids as they are. */
+export function serviceName(sid) {
+  const m = /^(\d{5})\s+(.+)$/.exec(sid || "");
+  return m ? `${m[1]} ${m[2].toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())}` : sid || "";
+}
 
 export function trainStatusText(t) {
   if (t.type === "emergency") {
@@ -333,7 +354,9 @@ export function trainStatusText(t) {
   switch (t.status) {
     case "scheduled": return "Not yet departed";
     case "running": return t.manual_hold ? "Running; to be held at the next station" : "Running";
-    case "waiting": return WAITING[t.waiting_reason] || "Waiting";
+    case "waiting":
+      if (t.waiting_reason === "precedence" && t.giving_way_to) return `Giving way to ${serviceName(t.giving_way_to)}`;
+      return WAITING[t.waiting_reason] || "Waiting";
     case "dwelling": return "Stopped at a station";
     case "arrived": return "Arrived";
     case "returning": return "Returning to base";
