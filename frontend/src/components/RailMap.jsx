@@ -2,7 +2,9 @@ import { useEffect, useRef } from "react";
 import maplibregl from "maplibre-gl";
 import { buildMapStyle } from "../lib/mapStyle";
 import { PALETTE } from "../lib/palette";
-import { trainCoords, remainingRouteEdges, boundsOfEdges, edgeMidpoint, edgeName, trainTypeLabel, incidentLabel } from "../lib/network";
+import {
+  trainCoords, routeEdges, routeShape, routePoints, boundsOfEdges, edgeMidpoint, edgeName, trainTypeLabel, incidentLabel,
+} from "../lib/network";
 import { isInArea } from "../lib/zones";
 
 // "zone=NCR" / "region=mumbai" -> { type, id }; "" -> null.
@@ -86,6 +88,9 @@ function installLayers(map, theme) {
   });
   map.addSource("stations", { type: "geojson", data: EMPTY });
   map.addSource("trains", { type: "geojson", data: EMPTY });
+  // The selected train's whole working: the track it runs over and its stops.
+  map.addSource("route", { type: "geojson", data: EMPTY });
+  map.addSource("route-stops", { type: "geojson", data: EMPTY });
 
   const round = { "line-cap": "round", "line-join": "round" };
   const stateOpacity = (key, on) => ["case", ["boolean", ["feature-state", key], false], on, 0];
@@ -97,10 +102,16 @@ function installLayers(map, theme) {
     paint: { "line-color": p.railFreight, "line-width": width(1.15), "line-dasharray": [2.2, 1.4] } });
   map.addLayer({ id: "rail-repaired", type: "line", source: "tracks", filter: ["==", ["get", "br"], 1],
     layout: { ...round, visibility: "none" }, paint: { "line-color": p.repaired, "line-width": width(2.6) } });
-  map.addLayer({ id: "rail-route", type: "line", source: "tracks", layout: round,
-    paint: { "line-color": p.route, "line-width": width(2.8), "line-opacity": stateOpacity("route", 0.9) } });
   map.addLayer({ id: "rail-occupied", type: "line", source: "tracks", layout: round,
     paint: { "line-color": p.railOccupied, "line-width": width(2), "line-opacity": stateOpacity("occupied", 1) } });
+  // Selected train's route: what it has run is dashed and faint, what is
+  // ahead is bold over a ground-coloured casing so it stands out from the rails.
+  map.addLayer({ id: "route-done", type: "line", source: "route", filter: ["==", ["get", "part"], "done"], layout: round,
+    paint: { "line-color": p.route, "line-width": width(2.4), "line-opacity": 0.55, "line-dasharray": [1.2, 1.6] } });
+  map.addLayer({ id: "route-casing", type: "line", source: "route", filter: ["==", ["get", "part"], "ahead"], layout: round,
+    paint: { "line-color": p.ground, "line-width": width(6), "line-opacity": 0.9 } });
+  map.addLayer({ id: "route-ahead", type: "line", source: "route", filter: ["==", ["get", "part"], "ahead"], layout: round,
+    paint: { "line-color": p.route, "line-width": width(3.4) } });
   map.addLayer({ id: "rail-restricted", type: "line", source: "tracks",
     paint: { "line-color": p.waiting, "line-width": width(3), "line-dasharray": [0.5, 0.8], "line-opacity": stateOpacity("restricted", 1) } });
   map.addLayer({ id: "rail-blocked", type: "line", source: "tracks",
@@ -146,6 +157,26 @@ function installLayers(map, theme) {
   map.addLayer({ id: "labels-4", type: "symbol", source: "stations", minzoom: 4.4, filter: ["==", ["get", "rank"], 4],
     layout: plate(["interpolate", ["linear"], ["zoom"], 4.4, 9.5, 10, 12.5]), paint: { "text-color": "#000000" } });
 
+  // Stops on the selected train's route; its two ends are larger and solid.
+  const ends = (end, stop) => ["case", ["get", "end"], end, stop];
+  map.addLayer({
+    id: "route-stops", type: "circle", source: "route-stops",
+    paint: {
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, ends(5, 2.8), 10, ends(8, 5), 15, ends(10, 7)],
+      "circle-color": ends(p.route, p.stationFill),
+      "circle-stroke-color": ends(p.stationFill, p.route),
+      "circle-stroke-width": ends(2, 2),
+      "circle-opacity": ["case", ["get", "passed"], 0.55, 1],
+      "circle-stroke-opacity": ["case", ["get", "passed"], 0.55, 1],
+    },
+  });
+  const stopLabel = (size) => ({ "text-field": ["get", "name"], "text-font": FONT_MEDIUM, "text-size": size,
+    "text-anchor": "left", "text-offset": [0.9, 0], "text-max-width": 12, "text-padding": 3 });
+  map.addLayer({ id: "route-stop-labels", type: "symbol", source: "route-stops", minzoom: 6.5,
+    filter: ["!", ["get", "end"]], layout: stopLabel(11.5), paint: halo });
+  map.addLayer({ id: "route-end-labels", type: "symbol", source: "route-stops", filter: ["get", "end"],
+    layout: { ...stopLabel(13), "text-allow-overlap": true }, paint: { ...halo, "text-halo-width": 2 } });
+
   map.addLayer({
     id: "trains", type: "circle", source: "trains",
     paint: {
@@ -162,6 +193,29 @@ function installLayers(map, theme) {
     layout: trainLabel, paint: halo });
   map.addLayer({ id: "train-label-selected", type: "symbol", source: "trains", filter: ["get", "sel"],
     layout: { ...trainLabel, "text-size": 13, "text-allow-overlap": true }, paint: { ...halo, "text-halo-width": 2 } });
+}
+
+/** Map data for a selected train's whole working: [track lines, stops]. */
+function routeData(train, topo) {
+  if (!train || !(train.route || []).length) return [EMPTY, EMPTY];
+  const shape = routeShape(train, topo);
+  const lines = {
+    type: "FeatureCollection",
+    features: ["done", "ahead"].filter((part) => shape[part].length).map((part) => ({
+      type: "Feature",
+      properties: { part },
+      geometry: { type: "MultiLineString", coordinates: shape[part] },
+    })),
+  };
+  const stops = {
+    type: "FeatureCollection",
+    features: routePoints(train, topo).filter((p) => p.stop && topo.coords.get(p.id)).map((p) => ({
+      type: "Feature",
+      properties: { name: topo.stationById.get(p.id)?.name || p.id, end: p.end, passed: p.passed },
+      geometry: { type: "Point", coordinates: topo.coords.get(p.id) },
+    })),
+  };
+  return [lines, stops];
 }
 
 function shortLabel(t) {
@@ -250,10 +304,9 @@ export default function RailMap({ topo, live, selection, onSelect, theme, showRe
     }
     map.setFilter("station-selected", ["==", ["get", "id"], sel?.type === "station" ? sel.id : "__none__"]);
     const train = sel?.type === "train" ? (l?.trains || []).find((x) => x.id === sel.id) : null;
-    const route = new Set(train ? remainingRouteEdges(train, t).map((e) => t.edgeIndex.get(e.id)) : []);
-    for (const i of st.current.routeEdges) if (!route.has(i)) map.setFeatureState({ source: "tracks", id: i }, { route: false });
-    for (const i of route) if (!st.current.routeEdges.has(i)) map.setFeatureState({ source: "tracks", id: i }, { route: true });
-    st.current.routeEdges = route;
+    const [lines, stops] = routeData(train, t);
+    map.getSource("route")?.setData(lines);
+    map.getSource("route-stops")?.setData(stops);
   };
 
   const drawTrains = (now) => {
@@ -347,9 +400,11 @@ export default function RailMap({ topo, live, selection, onSelect, theme, showRe
       const b = e && boundsOfEdges([e], t);
       if (b) map.fitBounds(b, { padding: 140, maxZoom: 12.5, duration });
     } else if (f.type === "train") {
+      // Frame the whole working, start to finish, clear of the search box.
       const tr = (l?.trains || []).find((x) => x.id === f.id);
-      const b = tr && boundsOfEdges(remainingRouteEdges(tr, t), t);
-      if (b) map.fitBounds(b, { padding: 80, maxZoom: 11, duration });
+      const b = tr && boundsOfEdges(routeEdges(tr, t), t);
+      if (b) map.fitBounds(b, { padding: { top: 96, bottom: 56, left: 56, right: 56 }, maxZoom: 11, duration });
+      else if (tr && trainCoords(tr, t)) map.flyTo({ center: trainCoords(tr, t), zoom: Math.max(map.getZoom(), 9), duration });
     } else if (f.type === "zone" || f.type === "region") {
       const a = t.area(f);
       if (a?.bounds) map.fitBounds(a.bounds, { padding: 56, duration });
@@ -432,7 +487,11 @@ export default function RailMap({ topo, live, selection, onSelect, theme, showRe
         const f = featureAt(e.point);
         const select = props.current.onSelect;
         if (!f) return select(null);
-        if (f.layer.id === "trains") return select({ type: "train", id: f.properties.id });
+        if (f.layer.id === "trains") {
+          // Clicking a train shows its whole route.
+          select({ type: "train", id: f.properties.id });
+          return applyFocus({ type: "train", id: f.properties.id });
+        }
         if (f.layer.id.startsWith("stations-")) return select({ type: "station", id: f.properties.id });
         return select({ type: "edge", id: f.properties.id });
       });

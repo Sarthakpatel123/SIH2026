@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { api } from "../api";
 import StationPicker from "../components/StationPicker";
 import { trainWhere } from "./Fleet";
 import {
-  edgeName, fmtClock, fmtDuration, fmtKm, fmtNum, onSection, stationName, stopsAhead, trainStatusText, trainTypeLabel,
-  zoneName,
+  edgeName, fmtClock, fmtDuration, fmtKm, fmtNum, onSection, routePoints, stationName, stopsAhead, trainStatusText,
+  trainTypeLabel, zoneName,
 } from "../lib/network";
 import { zonesAhead } from "../lib/zones";
 
@@ -14,22 +14,75 @@ function serviceTitle(sid) {
   return `${m[1]} ${m[2].toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())}`;
 }
 
+/** The whole working, stop by stop: stops already passed are faded, a marker
+ *  shows where the train is now, and the next stop stands out. "Show all
+ *  stations" adds the stations it runs through without stopping. */
+function RouteList({ train, topo, pick }) {
+  const [all, setAll] = useState(false);
+  const points = routePoints(train, topo);
+  if (points.length < 2) return null;
+  const route = train.route;
+  const idx = train.route_idx || 0;
+  const shown = all ? points : points.filter((p) => p.stop);
+  const between = onSection(train) ? shown.findIndex((p) => p.idx > idx) : -1;
+  const next = points.find((p) => p.stop && !p.passed && !p.here);
+  const stopCount = points.filter((p) => p.stop && !p.end).length;
+  const first = points[0];
+  const last = points[points.length - 1];
+
+  return (
+    <>
+      <h3>Route</h3>
+      <p className="muted">
+        {stationName(topo, first.id)} to {stationName(topo, last.id)}: {fmtKm(last.km)},{" "}
+        {stopCount} {stopCount === 1 ? "stop" : "stops"} on the way
+      </p>
+      <ol className="route-list">
+        {shown.map((p, i) => (
+          <Fragment key={p.idx}>
+            {i === between && (
+              <li className="rl-now">
+                Now between {stationName(topo, route[idx])} and {stationName(topo, route[idx + 1])}
+                {train.kmh > 0 ? `, ${Math.round(train.kmh)} km/h` : ", stopped"}
+              </li>
+            )}
+            <li className={["rl", p.passed && "is-passed", p.here && "is-here", !p.stop && "is-pass", p.end && "is-end",
+              p === next && "is-next"].filter(Boolean).join(" ")}>
+              <button type="button" className="link-btn" onClick={() => pick({ type: "station", id: p.id })}>
+                {stationName(topo, p.id)}
+              </button>
+              <span className="rl-time">
+                {p.here && <span className="rl-tag">{train.started ? "Now here" : "Departs"}</span>}
+                {p.due != null && fmtClock(p.due)}
+                {!p.passed && p.due != null && p.late >= 1 && <span className="is-caution"> exp. {fmtClock(p.expected)}</span>}
+              </span>
+              <span className="rl-km">{fmtKm(p.km)}</span>
+            </li>
+          </Fragment>
+        ))}
+      </ol>
+      {(all || points.length > shown.length) && (
+        <button type="button" className="btn btn-quiet btn-small rl-toggle" onClick={() => setAll((v) => !v)}>
+          {all ? "Show stops only" : `Show all ${points.length} stations`}
+        </button>
+      )}
+    </>
+  );
+}
+
 export default function TrainDetail({ train, topo, act, pick, focusOn }) {
   const [destination, setDestination] = useState("");
   const route = train.route || [];
   const idx = train.route_idx || 0;
   const held = train.manual_hold || train.status === "held";
 
-  // Distance to every station still ahead, then the timetabled stops among them.
-  const kmTo = new Map();
+  // Distance still to run, then the timetabled stops ahead.
   let km = 0;
   for (let k = idx; k < route.length - 1; k++) {
     const e = topo.edgeBetween(route[k], route[k + 1]);
     km += e ? e.length * (k === idx && onSection(train) ? 1 - train.progress : 1) : 0;
-    if (!kmTo.has(route[k + 1])) kmTo.set(route[k + 1], km);
   }
   const stops = stopsAhead(train).filter((s) => s.id !== route[0] || !train.started);
-  const upcoming = stops.slice(0, 6).map((s) => ({ ...s, km: kmTo.get(s.id) ?? 0 }));
   const tone = held ? "is-danger" : train.status === "waiting" ? "is-caution" : "";
   const zones = topo.zones?.length ? zonesAhead(train, topo).filter((z) => topo.zoneByCode.has(z)) : [];
   const mission = train.type === "emergency" && train.mission_edge ? topo.edgeById.get(train.mission_edge) : null;
@@ -92,23 +145,7 @@ export default function TrainDetail({ train, topo, act, pick, focusOn }) {
         </button>
       </div>
 
-      {upcoming.length > 0 && (
-        <>
-          <h3>Next stops</h3>
-          <ol className="stops">
-            {upcoming.map((s) => (
-              <li key={s.id}>
-                <button type="button" className="link-btn" onClick={() => pick({ type: "station", id: s.id })}>{stationName(topo, s.id)}</button>
-                <span className="stop-times">
-                  <span className="muted">{fmtClock(s.due)}</span>
-                  {s.late >= 1 && <span className="is-caution"> exp. {fmtClock(s.expected)}</span>}
-                </span>
-                <span className="muted">{fmtKm(s.km)}</span>
-              </li>
-            ))}
-          </ol>
-        </>
-      )}
+      <RouteList train={train} topo={topo} pick={pick} />
 
       <h3>Send somewhere else</h3>
       <StationPicker id="reroute-to" topo={topo} label="New destination" value={destination} onChange={setDestination} />

@@ -196,6 +196,85 @@ export function remainingRouteEdges(train, topo) {
   return out;
 }
 
+/** Every edge of a train's working, start to finish. */
+export function routeEdges(train, topo) {
+  const route = train.route || [];
+  const out = [];
+  for (let k = 0; k < route.length - 1; k++) {
+    const e = topo.edgeBetween(route[k], route[k + 1]);
+    if (e) out.push(e);
+  }
+  return out;
+}
+
+/** A line cut at a share of its length: [up to the cut, from the cut]. */
+function splitLine(line, frac) {
+  const cum = [0];
+  for (let k = 1; k < line.length; k++) cum.push(cum[k - 1] + segLen(line[k - 1], line[k]));
+  const target = frac * cum[cum.length - 1];
+  let k = 1;
+  while (k < cum.length - 1 && cum[k] < target) k++;
+  const at = pointAlong(line, cum, frac);
+  return [[...line.slice(0, k), at], [at, ...line.slice(k)]];
+}
+
+/** The track of a train's whole working along the real geometry, cut where the
+ *  train is now: `done` is what it has run, `ahead` what it still has to run.
+ *  Each is a list of lines; a line breaks only where the route has a gap. */
+export function routeShape(train, topo) {
+  const route = train.route || [];
+  const idx = train.route_idx || 0;
+  const moving = onSection(train);
+  const parts = { done: [], ahead: [] };
+  let last = null;
+  const add = (part, line) => {
+    const runs = parts[part];
+    if (last === part && runs.length) runs[runs.length - 1].push(...line.slice(1));
+    else runs.push([...line]);
+    last = part;
+  };
+  for (let k = 0; k < route.length - 1; k++) {
+    const e = topo.edgeBetween(route[k], route[k + 1]);
+    if (!e) { last = null; continue; }
+    let line = topo.lines[topo.edgeIndex.get(e.id)];
+    if (e.from_id !== route[k]) line = [...line].reverse(); // geometry runs from_id -> to_id
+    if (k < idx) add("done", line);
+    else if (k > idx || !moving) add("ahead", line);
+    else {
+      const [run, rest] = splitLine(line, Math.min(1, Math.max(0, train.progress || 0)));
+      add("done", run);
+      add("ahead", rest);
+    }
+  }
+  return parts;
+}
+
+/** Every station of a train's working, in order, with its distance from the
+ *  start, whether the train stops there, its timetabled time, and whether
+ *  the train has passed it or is standing at it. */
+export function routePoints(train, topo) {
+  const route = train.route || [];
+  const idx = train.route_idx || 0;
+  const moving = onSection(train);
+  const calls = new Set(train.calls || []);
+  const sched = train.sched || [];
+  const late = Math.max(0, (train.delay || 0) - (train.sched_delay || 0));
+  const out = [];
+  let s = 0;
+  let km = 0;
+  for (let j = 0; j < route.length; j++) {
+    if (j > 0) km += topo.edgeBetween(route[j - 1], route[j])?.length || 0;
+    const id = route[j];
+    const end = j === 0 || j === route.length - 1;
+    const stop = end || !!train.stops_all || calls.has(id);
+    let due = null;
+    if (stop && s < sched.length && sched[s][0] === id) { due = sched[s][1]; s += 1; }
+    const passed = j < idx || (j === idx && moving);
+    out.push({ id, idx: j, km, stop, end, due, expected: due == null ? null : due + late, late, passed, here: j === idx && !moving });
+  }
+  return out;
+}
+
 export function boundsOfEdges(edges, topo) {
   let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
   for (const edge of edges) {
