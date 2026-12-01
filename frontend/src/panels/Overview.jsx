@@ -44,8 +44,8 @@ export default function Overview({ topo, meta, live, pick, act, focusOn }) {
         <h3>Incidents</h3>
         {incidents.length === 0 ? (
           <p className="muted">
-            No sections are closed. Select a section on the map to flood it or fail it, all its lines or one;
-            it stays closed until you reopen it.
+            No sections are closed. Select a section on the map to flood it or fail it; it closes in both
+            directions and stays closed until you reopen it.
           </p>
         ) : (
           <IncidentList incidents={incidents} topo={topo} live={live} pick={pick} act={act} />
@@ -54,8 +54,8 @@ export default function Overview({ topo, meta, live, pick, act, focusOn }) {
           <button
             type="button"
             className="btn btn-danger"
-            onClick={() => act(() => api.trackControl(demoEdge.id, meta.default_disaster_type === "track_failure" ? "track_failure" : "flood", 42),
-              closedMessage(topo, `Flooded ${edgeName(topo, demoEdge)} until you reopen it.`))}
+            onClick={() => act(() => api.trackControl(demoEdge.id, meta.default_disaster_type === "track_failure" ? "track_failure" : "flood"),
+              closedMessage(topo, `Flooded ${edgeName(topo, demoEdge)}, both directions, until you reopen it.`))}
           >
             Flood {edgeName(topo, demoEdge)}
           </button>
@@ -63,7 +63,7 @@ export default function Overview({ topo, meta, live, pick, act, focusOn }) {
         {routing.affected_trains?.length > 0 && (
           <p className="muted">
             {routing.affected_trains.length} train{routing.affected_trains.length > 1 ? "s are" : " is"} stopped on a
-            closed section or a failed line, or waiting at one.
+            closed section or waiting at one.
           </p>
         )}
       </section>

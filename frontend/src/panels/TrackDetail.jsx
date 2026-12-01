@@ -2,18 +2,13 @@ import { useState } from "react";
 import { api } from "../api";
 import WhatIf from "./WhatIf";
 import {
-  closedMessage, edgeName, fmtDuration, fmtKm, fmtNum, incidentLabel, incidentTiming, reliefFor, reliefStatus,
-  stationName,
+  CLOSURE_WAIT_MIN, DURATIONS, closedMessage, edgeName, fmtDuration, fmtKm, fmtNum, incidentLabel, incidentTiming,
+  reliefFor, reliefStatus, reopenKnown, stationName,
 } from "../lib/network";
 
-/** One line of a double line out of use: the other is worked both ways, one train at a time. */
-function singleLineWorking(edge) {
-  return edge.capacity >= 2 && Math.floor(edge.capacity / 2) <= 1;
-}
-
 export default function TrackDetail({ edge, topo, live, act, pick }) {
-  const [duration, setDuration] = useState(42);
-  const [lines, setLines] = useState("both");
+  // Expected time in minutes, or "" when nobody knows how long it will take.
+  const [duration, setDuration] = useState("");
   const liveEdge = (live?.edges_live || []).find((e) => e.id === edge.id);
   const incident = (live?.disasters || []).find((d) => d.active && d.edge_id === edge.id);
   const trains = live?.trains || [];
@@ -22,26 +17,20 @@ export default function TrackDetail({ edge, topo, live, act, pick }) {
   const kind = edge.freight_only ? "Dedicated freight corridor" : LINES[Math.min(4, Math.max(1, edge.capacity))];
   const name = edgeName(topo, edge);
   const restricted = incident?.incident_type === "speed_restriction";
-  const toward = incident?.toward || "";
-  const away = toward ? (toward === edge.to_id ? edge.from_id : edge.to_id) : "";
   const relief = incident && !restricted ? reliefFor(trains, edge.id) : null;
   const now = live?.sim_time;
-  const lineName = (id) => `the line towards ${stationName(topo, id)}`;
-  const scope = lines === "both" ? "" : ` (${lineName(lines)} only)`;
+  const minutes = duration === "" ? null : Number(duration);
 
   let status = "Clear for traffic.";
   if (incident && restricted) {
-    status = `${incidentLabel(incident, topo)}, ${incidentTiming(incident, now)}. Trains keep running, more slowly, until you lift it.`;
-  } else if (incident && toward) {
-    const how = singleLineWorking(edge)
-      ? `take the other line one at a time, in turn with trains towards ${stationName(topo, away)}`
-      : "use the remaining line";
-    status = `${incident.incident_type === "flood" ? "Flooded" : "Failed"}: ${lineName(toward)}, `
-      + `${incidentTiming(incident, now)}. Trains towards ${stationName(topo, away)} run as usual; `
-      + `trains towards ${stationName(topo, toward)} ${how}. It stays out of use until you restore it.`;
+    status = `${incidentLabel(incident)}, ${incidentTiming(incident, now)}. Trains keep running, more slowly, until you lift it.`;
   } else if (incident) {
-    status = `${incident.incident_type === "flood" ? "Flooded" : "Track failure"} on all lines, `
-      + `${incidentTiming(incident, now)}. Closed until you reopen it.`;
+    const what = incident.incident_type === "flood" ? "Flooded" : "Track failure";
+    const trainsDo = reopenKnown(incident, now)
+      ? "Trains wait for it where that is quicker than another route."
+      : `Trains heading for it take another route; a train at either end waits up to ${CLOSURE_WAIT_MIN} min, `
+        + "then turns back or goes round.";
+    status = `${what}, closed in both directions, ${incidentTiming(incident, now)}. ${trainsDo} Closed until you reopen it.`;
   }
 
   return (
@@ -67,17 +56,6 @@ export default function TrackDetail({ edge, topo, live, act, pick }) {
             </span>
           ))}
         </dd>
-        {toward && (
-          <>
-            <dt>Lines</dt>
-            <dd>
-              {singleLineWorking(edge)
-                ? `Towards ${stationName(topo, toward)}: out of use. Towards ${stationName(topo, away)}: in use both ways, one train at a time.`
-                : `Towards ${stationName(topo, toward)}: one of its ${Math.floor(edge.capacity / 2)} lines out of use. `
-                  + `Towards ${stationName(topo, away)}: in use.`}
-            </dd>
-          </>
-        )}
         {incident && !restricted && (
           <>
             <dt>Relief train</dt>
@@ -113,52 +91,44 @@ export default function TrackDetail({ edge, topo, live, act, pick }) {
         <div className="actions">
           <button type="button" className="btn btn-clear"
             onClick={() => act(() => api.trackControl(edge.id, "clear"),
-              restricted ? `Lifted the speed limit on ${name}.` : toward ? `Restored ${lineName(toward)} on ${name}.` : `Reopened ${name}.`)}>
-            {restricted ? "Lift speed limit" : toward ? "Restore the line" : "Reopen section"}
+              restricted ? `Lifted the speed limit on ${name}.` : `Reopened ${name}.`)}>
+            {restricted ? "Lift speed limit" : "Reopen section"}
           </button>
         </div>
       ) : (
         <>
-          {edge.capacity >= 2 && (
-            <div className="field">
-              <label htmlFor={`lines-${edge.id}`}>Lines</label>
-              <select id={`lines-${edge.id}`} value={lines} onChange={(e) => setLines(e.target.value)}>
-                <option value="both">All lines</option>
-                <option value={edge.to_id}>Only {lineName(edge.to_id)}</option>
-                <option value={edge.from_id}>Only {lineName(edge.from_id)}</option>
-              </select>
-            </div>
-          )}
           <div className="field">
             <label htmlFor={`dur-${edge.id}`}>Expected to last</label>
-            <select id={`dur-${edge.id}`} value={duration} onChange={(e) => setDuration(Number(e.target.value))}>
-              {[20, 42, 60, 120, 240].map((m) => <option key={m} value={m}>{fmtDuration(m)}</option>)}
+            <select id={`dur-${edge.id}`} value={duration} onChange={(e) => setDuration(e.target.value)}>
+              <option value="">Not known</option>
+              {DURATIONS.map((m) => <option key={m} value={m}>{fmtDuration(m)}</option>)}
             </select>
           </div>
           <div className="actions">
             <button type="button" className="btn btn-danger-solid"
-              onClick={() => act(() => api.trackControl(edge.id, "flood", duration, null, lines === "both" ? null : lines),
-                closedMessage(topo, `Flooded ${name}${scope}.`))}>
-              {lines === "both" ? "Flood section" : "Flood this line"}
+              onClick={() => act(() => api.trackControl(edge.id, "flood", minutes),
+                closedMessage(topo, `Flooded ${name}, both directions.`))}>
+              Flood section
             </button>
             <button type="button" className="btn btn-danger"
-              onClick={() => act(() => api.trackControl(edge.id, "track_failure", duration, null, lines === "both" ? null : lines),
-                closedMessage(topo, `Track failure on ${name}${scope}.`))}>
-              {lines === "both" ? "Fail section" : "Fail this line"}
+              onClick={() => act(() => api.trackControl(edge.id, "track_failure", minutes),
+                closedMessage(topo, `Track failure on ${name}, both directions.`))}>
+              Fail section
             </button>
           </div>
           <p className="muted">
-            {lines !== "both" && singleLineWorking(edge)
-              ? "Trains on the other line keep running; trains for this one cross over and take turns on the other. "
-              : ""}
-            It stays closed until you reopen it. Closing it sends a relief train from the nearest terminal, which works
-            there until it reopens.
+            Closing it closes every line in both directions until you reopen it.{" "}
+            {minutes === null
+              ? `With no known reopening time, trains heading for it take another route at once, and a train already `
+                + `at either end waits up to ${CLOSURE_WAIT_MIN} min, then turns back or goes round.`
+              : "Trains wait for it where that is quicker than another route; once the expected time has passed, they go round."}
+            {" "}A relief train comes from the nearest terminal and works there until it reopens.
           </p>
           <p className="muted">Or keep it open at a lower speed, as for fog, heavy rain or track work:</p>
           <div className="actions">
             {[30, 60].map((kmh) => (
               <button key={kmh} type="button" className="btn"
-                onClick={() => act(() => api.trackControl(edge.id, "restrict", duration, kmh), `${name} limited to ${kmh} km/h until you lift it.`)}>
+                onClick={() => act(() => api.trackControl(edge.id, "restrict", minutes, kmh), `${name} limited to ${kmh} km/h until you lift it.`)}>
                 Limit to {kmh} km/h
               </button>
             ))}

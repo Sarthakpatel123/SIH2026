@@ -22,7 +22,7 @@ class OptimizerRequest(BaseModel):
 class DisasterRequest(BaseModel):
     edge_id: Optional[str] = None
     edge_ids: Optional[List[str]] = None  # set this (2+ ids) to trigger several incidents at once
-    duration_min: float = Field(42, gt=0, le=1440)
+    duration_min: Optional[float] = Field(None, gt=0, le=1440)  # expected time; None = not known
     incident_type: Optional[str] = None
 
 
@@ -30,11 +30,9 @@ class TrackControlRequest(BaseModel):
     edge_id: Optional[str] = None
     edge_ids: Optional[List[str]] = None  # set this (2+ ids) to act on several tracks at once
     action: str  # flood | track_failure | restrict | clear
-    duration_min: float = Field(42, gt=0, le=1440)  # how long it is expected to take; it stays until cleared
+    # How long it is expected to take (None = not known); it stays until cleared.
+    duration_min: Optional[float] = Field(None, gt=0, le=1440)
     limit_kmh: Optional[float] = Field(None, ge=10, le=160)  # for action "restrict"
-    # Close only the line leading to this station (one end of the section), not
-    # the whole section; double and multiple lines only.
-    toward: Optional[str] = Field(None, max_length=64)
 
 
 class AreaDisruptRequest(BaseModel):
@@ -42,8 +40,7 @@ class AreaDisruptRequest(BaseModel):
     pattern: str = Field("continuous", pattern="^(continuous|scattered)$")
     count: int = Field(3, ge=1, le=12)
     action: str = Field("flood", pattern="^(flood|track_failure)$")
-    duration_min: float = Field(60, gt=0, le=1440)
-    lines: str = Field("both", pattern="^(both|forward|backward)$")
+    duration_min: Optional[float] = Field(None, gt=0, le=1440)  # expected time; None = not known
 
 
 class AreaClearRequest(BaseModel):

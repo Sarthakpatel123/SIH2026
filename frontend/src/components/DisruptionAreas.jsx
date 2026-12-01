@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { fmtDuration, fmtKm, stationName } from "../lib/network";
+import { CLOSURE_WAIT_MIN, DURATIONS, fmtDuration, fmtKm, stationName } from "../lib/network";
 
-const DURATIONS = [30, 60, 120, 240];
-
-/** Stretches of line where a storm, a landslide or a cable theft can put
- *  several sections out of use at once: in a row or here and there, all
- *  lines or one line of double lines. They stay closed until reopened. */
+/** Stretches of line where a storm, a landslide or a cable theft can close
+ *  several sections at once, in a row or here and there. Each section closes
+ *  in both directions and stays closed until reopened. */
 export default function DisruptionAreas({ areas, topo, live, act, focusOn }) {
   const [open, setOpen] = useState(null);
-  const [form, setForm] = useState({ action: "flood", count: 3, pattern: "continuous", lines: "both", duration: 60 });
+  // duration: expected minutes, or "" when nobody knows how long it will take.
+  const [form, setForm] = useState({ action: "flood", count: 3, pattern: "continuous", duration: "" });
   // The open area is drawn on the map; take it off when this list goes away.
   const openRef = useRef(null);
   openRef.current = open;
@@ -20,22 +19,25 @@ export default function DisruptionAreas({ areas, topo, live, act, focusOn }) {
   const closedIn = (a) => (live?.disasters || []).filter((d) => d.active && a.edges.includes(d.edge_id)).length;
   const set = (key) => (e) => {
     const v = e.target.value;
-    setForm((f) => ({ ...f, [key]: key === "count" || key === "duration" ? Number(v) : v }));
+    setForm((f) => ({ ...f, [key]: key === "count" ? Number(v) : v }));
   };
+  const minutes = form.duration === "" ? null : Number(form.duration);
 
   return (
     <section className="block">
       <h3>Disruption areas</h3>
       <p className="muted">
-        Stretches of line where several sections can be put out of use at once, in a row or here and there. Each
-        stays closed until you reopen it.
+        Stretches of line where several sections can be closed at once, in a row or here and there, each in both
+        directions. They stay closed until you reopen them.{" "}
+        {minutes === null
+          ? "With no known reopening time, trains heading for them take another route at once, and a train already "
+            + `at one waits up to ${CLOSURE_WAIT_MIN} min, then turns back or goes round.`
+          : "Trains wait for them where that is quicker than another route."}
       </p>
       <ul className="area-list">
         {areas.map((a) => {
           const isOpen = open === a.id;
           const n = closedIn(a);
-          const first = a.stations[0];
-          const last = a.stations[a.stations.length - 1];
           const count = Math.min(form.count, a.edges.length);
           return (
             <li key={a.id} className={isOpen ? "is-open" : ""}>
@@ -50,7 +52,7 @@ export default function DisruptionAreas({ areas, topo, live, act, focusOn }) {
               >
                 <span className="area-name">{a.name}</span>
                 <span className={n ? "is-danger" : "muted"}>
-                  {a.edges.length} sections, {fmtKm(a.km)}{n ? `; ${n} out of use` : ""}
+                  {a.edges.length} sections, {fmtKm(a.km)}{n ? `; ${n} closed` : ""}
                 </span>
               </button>
               {isOpen && (
@@ -82,30 +84,20 @@ export default function DisruptionAreas({ areas, topo, live, act, focusOn }) {
                     <label>
                       <span>Expected to last</span>
                       <select value={form.duration} onChange={set("duration")}>
+                        <option value="">Not known</option>
                         {DURATIONS.map((m) => <option key={m} value={m}>{fmtDuration(m)}</option>)}
                       </select>
                     </label>
-                    {a.double && (
-                      <label className="is-wide">
-                        <span>Lines</span>
-                        <select value={form.lines} onChange={set("lines")}>
-                          <option value="both">All lines</option>
-                          <option value="forward">Only the line towards {stationName(topo, last)}</option>
-                          <option value="backward">Only the line towards {stationName(topo, first)}</option>
-                        </select>
-                      </label>
-                    )}
                   </div>
                   <div className="actions">
                     <button
                       type="button"
                       className="btn btn-danger-solid"
                       onClick={() => act(
-                        () => api.disruptArea(a.id, form.pattern, count, form.action, form.duration,
-                          a.double ? form.lines : "both"),
+                        () => api.disruptArea(a.id, form.pattern, count, form.action, minutes),
                         (r) => (r?.ok === false
                           ? r.error || "Nothing was closed."
-                          : `${r.edges.length} section${r.edges.length > 1 ? "s" : ""} out of use in ${a.name}.`
+                          : `${r.edges.length} section${r.edges.length > 1 ? "s" : ""} closed in ${a.name}.`
                             + (r.relief_train ? ` Relief train ${r.relief_train} is on its way from ${stationName(topo, r.relief_from)}.` : "")),
                       )}
                     >

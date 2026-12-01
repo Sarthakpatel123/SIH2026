@@ -79,9 +79,9 @@ Open <http://localhost:5173>. Vite proxies `/api` and `/ws` to port 8000.
   compressed into the first ninety minutes so the zone fills up quickly.
 - Click a **station** for its nameboard, connections and the trains heading
   there; a **train** for its route, position, delay, hold/release and reroute;
-  a **track section** to flood it, fail it (all its lines, or only the line
-  towards one end), limit its speed or reopen it, and to forecast the effect
-  of closing it.
+  a **track section** to flood it or fail it (which closes it in both
+  directions), limit its speed or reopen it, and to forecast the effect of
+  closing it.
 - **Plan** books freight trains between any two stations and runs closure
   what-ifs. **Trains** lists every working on the network.
 - The map key can highlight the sections that cross a repaired gap in the
@@ -135,33 +135,24 @@ Open <http://localhost:5173>. Vite proxies `/api` and `/ws` to port 8000.
   to a busy moment and, a few minutes later, plays an incident: monsoon rain
   flooding three sections in a row between Sion and Ghatkopar, landslides that
   close the Kashmir valley line beyond Banihal and beyond Anantnag (two
-  sections apart), the line towards Barabanki failing for two sections out of
-  Lucknow while the other line keeps working, fog between Aligarh and Tundla.
-  The incident stays until the presenter reopens it from the page. Zone and
-  region pages show the last hour's arrivals, the share on time and the delay
-  rerouting saved.
+  sections apart), a track failure closing two sections out of Lucknow towards
+  Barabanki, fog between Aligarh and Tundla. Nobody knows how long the
+  closures will last, so trains go round them (see below); each stays until
+  the presenter reopens it from the page. Zone and region pages show the last
+  hour's arrivals, the share on time and the delay rerouting saved.
 
 ### How incidents, holds and reroutes behave
 
-- **Closures stay until reopened.** A flood, a failure or a speed limit is
-  given an expected duration, shown with the incident ("expected to reopen
-  around 14:20", and "overdue" once that time has passed), but only the
-  controller ends it, with **Reopen**, **Restore the line** or **Lift speed
-  limit** on the section's page or in the incident lists. Rerouting plans on
-  the expected time, and on 30 minutes more once a closure is overdue.
+- **Closures stay until reopened.** A flood or a failure closes every line
+  of the section, in both directions. Only the controller ends it, with
+  **Reopen** on the section's page or in the incident lists (**Lift speed
+  limit** for a speed limit). The controller may say how long it is expected
+  to last; by default the time is **not known**. The incident shows it:
+  "since 14:02, reopening time not known", "expected to reopen around 14:20",
+  or "overdue" once that time has passed.
 - A train already on a section that floods or fails **stops where it is** and
   waits there until the section reopens. It never jumps back to the station
   behind it.
-- **One line of a double line.** Usually only one of the two lines fails. A
-  section can be flooded or failed on the line towards one of its ends only.
-  Then only the trains on that line stop where they are; trains on the other
-  line keep running. Trains that would use the failed line cross over to the
-  other one, which carries both directions one train at a time (single-line
-  working) until the line is restored. Where a section has four lines, the
-  failed direction keeps its remaining line. The incident names the line
-  ("Flood on the line towards Kurla"), and the map draws it dashed red on its
-  own side of the track (Indian trains keep left) with chevrons pointing the
-  way it leads.
 - **Disruption areas.** Storms, floods and landslides often put several
   sections out of use at once. Each region has stretches where this can
   happen, listed on its page: Mumbai's Central line (Dadar - Thane), Western
@@ -170,18 +161,28 @@ Open <http://localhost:5173>. Vite proxies `/api` and `/ws` to port 8000.
   Banihal) and Pathankot - Jammu Tawi; Lucknow - Barabanki, Lucknow - Kanpur
   over the Ganga bridge and Lucknow - Rae Bareli. Opening one shows it on the
   map; it can then be flooded or failed for two to six sections, in a row or
-  here and there, on all lines or only one direction's line, and reopened all
-  at once. The two demo networks have three areas each, on the Overview tab
+  here and there, and reopened all at once. The two demo networks have three areas each, on the Overview tab
   (`regions.py`, `DISRUPTION_AREAS`; `network_catalog.py` for the demo
   networks).
-- Trains heading for a closed section take a detour only when the detour
-  beats waiting for their turn on it: the time until it reopens plus the
-  trains that will use it first (any stopped on it, and those already
-  waiting at its ends, from both ends of a single line). A train that will
-  only get there after it has reopened and the queue has gone keeps its
-  route. A train waiting at a closed section weighs the detour again every
-  five minutes, as the queue changes. Without auto-routing, trains wait at
-  the station before the section.
+- **Reopening time not known** (none given, or the expected time has
+  passed): trains heading for the closed section take another route at once,
+  instead of running up to the station before it and waiting. A train already
+  standing at the station before it waits up to 10 minutes in case the
+  section reopens, then takes another route, turning back if that is the way
+  round. The new route runs on ahead where it can, and turns back where that
+  is the only way or quicker by 15 minutes or more. If the section reopens
+  before a diverted train reaches the point where its detour leaves its booked
+  route, the train goes back to its booked route. Trains with no other route
+  at all wait at the station before the section until it reopens.
+- **Reopening time known:** trains take a detour only when it beats waiting
+  for their turn on the section: the time until it reopens plus the trains
+  that will use it first (any stopped on it, and those already waiting at its
+  ends, from both ends of a single line). A train that will only get there
+  after it has reopened and the queue has gone keeps its route; one waiting at
+  the section weighs the detour again every five minutes. Once the expected
+  time passes without the section reopening, the time is no longer known and
+  trains go round as above.
+- Without auto-routing, trains wait at the station before a closed section.
 - **Hold train** stops a train at the station it is at, or at the next one if
   it is between stations. **Reroute train** works the same way: a train
   between stations runs on to the next one and takes the new route from there.
@@ -238,8 +239,7 @@ frontend/                React + Vite + MapLibre GL
 
 The frontend downloads the topology once from `GET /api/topology` (gzipped,
 with an ETag) and then receives ~0.55 s live ticks over `/ws/state`
-(trains; occupied, closed, one-line-closed and speed-restricted sections;
-incidents; events;
+(trains; occupied, closed and speed-restricted sections; incidents; events;
 the running demo; and the last hour's figures per zone and region). A
 train's route, stops and timetable are sent only when they change.
 
@@ -251,8 +251,8 @@ train's route, stops and timetable are sent only when they change.
 | GET | `/api/servers` | Available networks |
 | POST | `/api/server/select` | Switch the active network |
 | POST | `/api/run`, `/api/speed`, `/api/optimizer`, `/api/reset` | Simulation controls |
-| POST | `/api/track/control` | Close a section (`flood`, `track_failure`, `block`; with `toward`, a station id at one end, only the line towards it), limit its speed (`restrict` with `limit_kmh`) or reopen it (`clear`); `duration_min` is the expected duration |
-| POST | `/api/area/disrupt` | Close several sections of a disruption area: `area_id`, `pattern` (`continuous` or `scattered`), `count`, `action` (`flood` or `track_failure`), `duration_min`, `lines` (`both`, `forward` or `backward`) |
+| POST | `/api/track/control` | Close a section in both directions (`flood`, `track_failure`, `block`), limit its speed (`restrict` with `limit_kmh`) or reopen it (`clear`); optional `duration_min` is the expected duration (left out: not known) |
+| POST | `/api/area/disrupt` | Close several sections of a disruption area: `area_id`, `pattern` (`continuous` or `scattered`), `count`, `action` (`flood` or `track_failure`), optional `duration_min` |
 | POST | `/api/area/clear` | Reopen every section of a disruption area (`area_id`) |
 | POST | `/api/demo` | Start a zone's or region's ready-made demo (`area_type` `zone` or `region`, `area_id` such as `NCR` or `mumbai`) |
 | POST | `/api/hold`, `/api/route` | Hold/release a train, reroute it |

@@ -321,13 +321,12 @@ const WAITING = {
   platform: "Waiting for a free platform",
   congestion: "Waiting for the section ahead to clear",
   blocked: "Waiting at a blocked section",
-  blocked_ahead: "Waiting for the blocked section ahead to reopen",
-  safety_hold: "Stopped where it is until its line reopens",
+  blocked_ahead: "Waiting at the closed section ahead; it goes round if it stays closed",
+  safety_hold: "Stopped where it is until the section reopens",
   interlocking: "Waiting for the junction to clear",
   route: "Waiting for the junction to clear",
   invalid_route: "Waiting for a route",
   precedence: "Giving way to a higher-priority train",
-  single_line: "Waiting its turn: one line is out of use and the other is worked both ways",
 };
 
 /** Precedence on the line, highest first (the backend's CLASS_PRIORITY). */
@@ -358,9 +357,7 @@ export function trainStatusText(t) {
   }
   switch (t.status) {
     case "scheduled": return "Not yet departed";
-    case "running":
-      if (t.manual_hold) return "Running; to be held at the next station";
-      return t.wrong_line ? "Running on the other line: its own is out of use" : "Running";
+    case "running": return t.manual_hold ? "Running; to be held at the next station" : "Running";
     case "waiting":
       if (t.waiting_reason === "precedence" && t.giving_way_to) return `Giving way to ${serviceName(t.giving_way_to)}`;
       return WAITING[t.waiting_reason] || "Waiting";
@@ -374,22 +371,35 @@ export function trainStatusText(t) {
   }
 }
 
-/** "Flood", "Track failure on the line towards Barabanki" or "Speed limit 60 km/h" for an incident. */
-export function incidentLabel(d, topo) {
+/** "Flood", "Track failure" or "Speed limit 60 km/h" for an incident. */
+export function incidentLabel(d) {
   if (d?.incident_type === "speed_restriction") return `Speed limit ${Math.round(d.limit_kmh)} km/h`;
-  const kind = d?.incident_type === "flood" ? "Flood" : "Track failure";
-  return d?.toward ? `${kind} on the line towards ${stationName(topo, d.toward)}` : kind;
+  return d?.incident_type === "flood" ? "Flood" : "Track failure";
 }
 
-/** When an incident began and when it is expected to end. Incidents stay until
- *  the controller clears them, so one past its expected time is "overdue". */
+/** Choices for how long a closure or speed limit is expected to last (minutes). */
+export const DURATIONS = [30, 60, 120, 240];
+
+/** At a closed section whose reopening time is not known, a train waits this
+ *  long (simulated minutes) before going round (the backend's CLOSURE_WAIT_MIN). */
+export const CLOSURE_WAIT_MIN = 10;
+
+/** Is the time an incident should end known and still ahead? Incidents stay
+ *  until the controller clears them; one with no time given, or past it, is
+ *  open-ended, and trains go round it. */
+export function reopenKnown(d, now) {
+  return d?.clear_at != null && (now == null || now <= d.clear_at);
+}
+
+/** When an incident began and when it is expected to end, if anyone knows. */
 export function incidentTiming(d, now) {
-  const verb = d?.incident_type === "speed_restriction" ? "be lifted" : "reopen";
+  const restriction = d?.incident_type === "speed_restriction";
   const since = d?.since != null ? `since ${fmtClock(d.since)}, ` : "";
-  if (now != null && d?.clear_at != null && now > d.clear_at) {
-    return `${since}expected to ${verb} by ${fmtClock(d.clear_at)}: overdue`;
+  if (d?.clear_at == null) return `${since}${restriction ? "until you lift it" : "reopening time not known"}`;
+  if (now != null && now > d.clear_at) {
+    return `${since}expected to ${restriction ? "be lifted" : "reopen"} by ${fmtClock(d.clear_at)}: overdue`;
   }
-  return `${since}expected to ${verb} around ${fmtClock(d?.clear_at)}`;
+  return `${since}expected to ${restriction ? "be lifted" : "reopen"} around ${fmtClock(d.clear_at)}`;
 }
 
 /** A train's timetabled stops still ahead: station, due time and expected

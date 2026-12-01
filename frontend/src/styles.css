@@ -630,13 +630,6 @@ ol, ul {
   border-color: var(--danger);
 }
 
-/* the working line, with the failed one dashed red beside it */
-.key-oneline {
-  height: 8px;
-  border-top: 2px solid var(--ink-3);
-  border-bottom: 3px dashed var(--danger);
-}
-
 .key-restricted {
   border-top-style: dotted;
   border-color: var(--caution);
@@ -1647,12 +1640,6 @@ h3 {
 }
 .rl-toggle { margin-top: 8px; }
 .incident-marker.is-caution { filter: hue-rotate(35deg) saturate(1.2); }
-/* One line out of use: a ring, not a solid dot, as the other line still runs. */
-.incident-marker.is-oneline {
-  background: var(--panel);
-  border: 4px solid var(--danger);
-}
-
 /* Disruption areas: stretches where several sections can fail at once */
 .area-list {
   display: grid;
@@ -1716,10 +1703,6 @@ h3 {
   gap: 4px;
   font-size: 13px;
   color: var(--ink-2);
-}
-
-.area-fields label.is-wide {
-  grid-column: 1 / -1;
 }
 
 .area-fields select {

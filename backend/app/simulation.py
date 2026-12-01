@@ -12,7 +12,7 @@ import math
 import random
 import re
 import time
-from typing import List, Dict, Optional, Set
+from typing import List, Dict, Optional, Set, Tuple
 
 from .models import Station, Edge, Train
 from .network import (
@@ -171,6 +171,10 @@ class SimulationEngine:
         self._ahead_logged: Set[str] = set()   # "train:section" blocked-ahead notices already logged
         # (train, working, section) -> minute until which its wait-or-detour decision stands (_settle)
         self._no_detour: Dict[tuple, float] = {}
+        # Trains sent round a closed section, by train id: the route they were
+        # booked on, so they can go back to it if the section reopens before
+        # they reach the point where the detour leaves it.
+        self._detours: Dict[str, Dict] = {}
         self.scheduled_incidents: List[Dict] = []  # demo incidents waiting for their moment
         self.demo: Optional[Dict] = None           # the demo running, if any
         self.arrivals_log: List[tuple] = []        # (minute, station, minutes late) for passenger stops
@@ -230,7 +234,6 @@ class SimulationEngine:
                     "id": a["id"], "name": a["name"], "region": a.get("region", ""),
                     "stations": stations, "edges": edges,
                     "km": round(sum(self._edge_by_id[e].length for e in edges), 1),
-                    "double": any(self._edge_by_id[e].capacity >= 2 for e in edges),
                 })
         return out
 
@@ -351,6 +354,7 @@ class SimulationEngine:
         self._safety_logged = set()
         self._ahead_logged = set()
         self._no_detour = {}
+        self._detours = {}
         self.scheduled_incidents = []
         self.demo = None
         self.arrivals_log = []
@@ -417,6 +421,7 @@ class SimulationEngine:
         clone._safety_logged = set(self._safety_logged)
         clone._ahead_logged = set(self._ahead_logged)
         clone._no_detour = dict(self._no_detour)
+        clone._detours = {k: dict(v) for k, v in self._detours.items()}
         clone._freight_cycle = dict(self._freight_cycle)
         clone.routing_stats = copy.deepcopy(self.routing_stats)
         return clone
@@ -434,7 +439,7 @@ class SimulationEngine:
         return False
 
     def trigger_disasters(self, edge_ids: List[str],
-                           duration_min: float = DISASTER_DURATION_MIN,
+                           duration_min: Optional[float] = None,
                            silent: bool = False,
                            incident_type: Optional[str] = None):
         """Trigger multiple simultaneous incidents (e.g. two track failures
@@ -448,11 +453,14 @@ class SimulationEngine:
         return results
 
     def trigger_disaster(self, edge_id: Optional[str] = None,
-                          duration_min: float = DISASTER_DURATION_MIN,
+                          duration_min: Optional[float] = None,
                           silent: bool = False,
                           incident_type: Optional[str] = None,
-                          toward: Optional[str] = None,
                           auto_clear: bool = False):
+        """Close a section (flood or track failure). `duration_min` is how
+        long it is expected to take, or None when that is not known. A live
+        closure stays until the controller reopens it; the closure forecast's
+        copies (auto_clear) reopen it at the time they assume."""
         edge_id = edge_id or self.default_disaster_edge
         incident_type = incident_type or self.default_disaster_type
 
@@ -474,54 +482,43 @@ class SimulationEngine:
         if edge is None:
             return {"ok": False, "error": f"Track {edge_id} not found"}
         incident_type = incident_type if incident_type in {"flood", "track_failure"} else "flood"
-        return self._close_section(edge, incident_type, duration_min, toward,
+        if auto_clear and not duration_min:
+            duration_min = DISASTER_DURATION_MIN  # a forecast needs a time to reopen at
+        return self._close_section(edge, incident_type, duration_min,
                                    manual=not auto_clear, log=not silent, silent=silent)
 
-    OVERDUE_GUESS_MIN = 30.0  # a closure past its expected time: assume this much longer until it is reopened
+    def _close_section(self, edge: Edge, incident_type: str, duration_min: Optional[float],
+                       manual: bool = True, log: bool = True, silent: bool = False,
+                       group: str = "", relief: bool = True, by: str = "") -> Dict:
+        """Close a whole section, every line of it, in both directions.
 
-    def _close_section(self, edge: Edge, incident_type: str, duration_min: float,
-                       toward: Optional[str] = None, manual: bool = True, log: bool = True,
-                       silent: bool = False, group: str = "", relief: bool = True, by: str = "") -> Dict:
-        """Put a section out of use: all of it, or with `toward` (the station
-        a line leads to) only that line of a double or multiple line.
-
-        A closure stays until the controller reopens it: `duration_min` is the
-        time it is expected to take, which trains weigh their decisions on.
+        A closure stays until the controller reopens it. `duration_min` is the
+        time it is expected to take, or None when nobody knows: trains weigh
+        waiting against a detour only when the time is known (_divert_around).
         Only the closure forecast's copies of the network (manual=False)
         reopen sections by themselves, at the time they assume."""
-        if edge.capacity < 2 or toward not in (edge.from_id, edge.to_id):
-            toward = None
-        if toward:
-            edge.closed_toward = toward
-        else:
-            edge.blocked = True
+        expected = float(duration_min) if duration_min else None
+        edge.blocked = True
         edge.incident_type = incident_type
         self._no_detour.clear()
         self.disasters.append({
             "active": True,
             "since": self.sim_time,
-            "clear_at": self.sim_time + max(1.0, duration_min),
+            "clear_at": self.sim_time + max(1.0, expected) if expected else None,
             "manual": manual,
             "edge_id": edge.id,
             "incident_type": incident_type,
-            "toward": toward or "",
             "group": group,
         })
         if log:
             what = "FLOOD" if incident_type == "flood" else "TRACK FAILURE"
-            if toward:
-                other = edge.from_id if toward == edge.to_id else edge.to_id
-                there, back = self._station_name(toward), self._station_name(other)
-                how = ("take the other line one at a time (single-line working)" if self._single_line_working(edge)
-                       else "use the remaining line")
-                self._log(f"⚠ {what} — the line towards {there} between {back} and {there} is out of use{by}. "
-                          f"Trains towards {back} run as usual; trains towards {there} {how}.", "critical")
-            else:
-                self._log(f"⚠ {what} — {self._edge_label(edge.id)} is BLOCKED{by}.", "critical")
+            when = (f"expected to reopen in about {expected:.0f} min" if expected
+                    else "reopening time not known, so trains heading for it take another route")
+            self._log(f"⚠ {what} — {self._edge_label(edge.id)} is BLOCKED{by}, both directions; {when}.",
+                      "critical")
         self._apply_blocked_edge_safety(edge)
-        if not toward:
-            self._proactive_route_audit()
-        out = {"ok": True, "edge_id": edge.id, "incident_type": incident_type, "toward": toward or ""}
+        self._proactive_route_audit()
+        out = {"ok": True, "edge_id": edge.id, "incident_type": incident_type}
         if relief:
             out.update(self._dispatch_relief(edge, silent))
         return out
@@ -577,7 +574,7 @@ class SimulationEngine:
             )
         return {"relief_train": relief.id, "relief_from": depot_id}
 
-    def control_track_multi(self, edge_ids: List[str], action: str, duration_min: float = 42,
+    def control_track_multi(self, edge_ids: List[str], action: str, duration_min: Optional[float] = None,
                             limit_kmh: Optional[float] = None) -> Dict:
         """Apply the same dispatcher action (flood/track_failure/restrict/clear)
         to several tracks in one call -- e.g. two simultaneous track failures
@@ -586,13 +583,14 @@ class SimulationEngine:
         ok = all(r.get("ok") for r in results)
         return {"ok": ok, "results": results}
 
-    def control_track(self, edge_id: str, action: str, duration_min: float = 42,
-                      limit_kmh: Optional[float] = None, toward: Optional[str] = None,
-                      group: str = "", relief: bool = True, log: bool = True) -> Dict:
+    def control_track(self, edge_id: str, action: str, duration_min: Optional[float] = None,
+                      limit_kmh: Optional[float] = None, group: str = "", relief: bool = True,
+                      log: bool = True) -> Dict:
         """Dispatcher control of a section: close it (flood, track failure),
-        all of it or one line (`toward` = the station that line leads to);
-        restrict its speed (fog, rain, track work); or return it to service.
-        Closures and restrictions stay until the controller clears them."""
+        every line of it in both directions; restrict its speed (fog, rain,
+        track work); or return it to service. Closures and restrictions stay
+        until the controller clears them. `duration_min` is how long they are
+        expected to take, or None when that is not known."""
         edge = self._edge_by_id.get(edge_id)
         if edge is None:
             return {"ok": False, "error": f"Track {edge_id} not found"}
@@ -605,49 +603,43 @@ class SimulationEngine:
             edge.caution = limit
             edge.incident_type = "speed_restriction"
             self.disasters.append({"active": True, "since": self.sim_time,
-                                   "clear_at": self.sim_time + max(1, duration_min), "manual": True,
-                                   "edge_id": edge_id, "incident_type": "speed_restriction", "limit_kmh": limit,
-                                   "toward": "", "group": group})
+                                   "clear_at": self.sim_time + max(1.0, duration_min) if duration_min else None,
+                                   "manual": True, "edge_id": edge_id, "incident_type": "speed_restriction",
+                                   "limit_kmh": limit, "group": group})
             if log:
-                self._log(f"⚠ SPEED RESTRICTION — {self._edge_label(edge_id)}: {limit:.0f} km/h, expected for "
-                          f"about {duration_min:.0f} min, until lifted.", "critical")
+                when = f"expected for about {duration_min:.0f} min" if duration_min else "for a time not known"
+                self._log(f"⚠ SPEED RESTRICTION — {self._edge_label(edge_id)}: {limit:.0f} km/h, {when}, "
+                          f"until lifted.", "critical")
             return {"ok": True, "action": "speed_restriction", "edge_id": edge_id, "limit_kmh": limit}
         if action in {"block", "flood", "track_failure", "failure"}:
             incident_type = "flood" if action == "flood" else "track_failure"
             if self._incident_already_active(edge_id):
                 return {"ok": False, "error": f"{edge_id} already has an active incident", "edge_id": edge_id}
-            out = self._close_section(edge, incident_type, duration_min, toward, log=log, group=group,
+            out = self._close_section(edge, incident_type, duration_min, log=log, group=group,
                                       relief=relief, by=" by dispatcher command")
             return {**out, "action": incident_type}
         if action == "clear":
-            toward = edge.closed_toward
             edge.blocked = False
             edge.caution = 0.0
-            edge.closed_toward = ""
             edge.incident_type = ""
-            self._lines_restored(edge)
             self.disasters = [d for d in self.disasters if d.get("edge_id") != edge_id]
             self._ahead_logged = {k for k in self._ahead_logged if not k.endswith(f":{edge_id}")}
             self._no_detour.clear()
             if log:
-                if toward:
-                    self._log(f"LINE RESTORED — the line towards {self._station_name(toward)} on "
-                              f"{self._edge_label(edge_id)} is back in use.", "info")
-                else:
-                    self._log(f"TRACK CLEAR — {self._edge_label(edge_id)} returned to service.", "info")
+                self._log(f"TRACK CLEAR — {self._edge_label(edge_id)} returned to service.", "info")
+            self._restore_booked_routes(edge)
             self._enforce_blocked_sections()  # trains stopped on it run on straight away
             return {"ok": True, "action": "clear", "edge_id": edge_id}
         return {"ok": False, "error": "Unknown track action"}
 
     # ---------------- disruption areas: several sections at once ----------------
     def disrupt_area(self, area_id: str, pattern: str = "continuous", count: int = 3, action: str = "flood",
-                     duration_min: float = 60, lines: str = "both") -> Dict:
-        """Put several sections of a disruption area out of use at once:
-        `count` sections in a row ("continuous"), or here and there along the
-        area with gaps between them ("scattered"). `lines` is "both" (whole
-        sections), or one line of each double-line section: "forward" (the
-        line towards the area's last station) or "backward". Sections that
-        already have an incident are left as they are."""
+                     duration_min: Optional[float] = None) -> Dict:
+        """Close several sections of a disruption area at once: `count`
+        sections in a row ("continuous"), or here and there along the area
+        with gaps between them ("scattered"). Each closes completely, both
+        directions. Sections that already have an incident are left as they
+        are. `duration_min` is the expected time, or None when not known."""
         area = self._area_by_id.get(area_id)
         if area is None:
             return {"ok": False, "error": "There is no such disruption area on this network."}
@@ -684,27 +676,21 @@ class SimulationEngine:
             start = random.randint(0, max(0, len(pick) - n))
             chosen = pick[start:start + n]
         chosen.sort(key=position.get)
-        return self._disrupt_sections(area, chosen, action, duration_min, lines,
+        return self._disrupt_sections(area, chosen, action, duration_min,
                                       "in a row" if pattern != "scattered" else "here and there")
 
-    def _disrupt_sections(self, area: Dict, edge_ids: List[str], action: str, duration_min: float,
-                          lines: str = "both", how: str = "", label: str = "") -> Dict:
+    def _disrupt_sections(self, area: Dict, edge_ids: List[str], action: str, duration_min: Optional[float],
+                          how: str = "", label: str = "") -> Dict:
         """Close the given sections of an area together, as one incident group,
         with one relief train for the group."""
         group = f"G{self._next_group}"
         self._next_group += 1
-        stations = area["stations"]
         closed, relief = [], {}
         for eid in edge_ids:
             e = self._edge_by_id.get(eid)
             if e is None or self._incident_already_active(eid):
                 continue
-            toward = None
-            if lines in ("forward", "backward") and e.capacity >= 2:
-                k = area["edges"].index(eid)
-                toward = stations[k + 1] if lines == "forward" else stations[k]
-            r = self.control_track(eid, action, duration_min, toward=toward, group=group,
-                                   relief=not closed, log=False)
+            r = self.control_track(eid, action, duration_min, group=group, relief=not closed, log=False)
             if r.get("ok"):
                 if not closed:
                     relief = {k: r.get(k) for k in ("relief_train", "relief_from")}
@@ -712,14 +698,12 @@ class SimulationEngine:
         if not closed:
             return {"ok": False, "error": "None of those sections could be closed."}
         what = "flooded" if action == "flood" else "failed"
-        one_line = ""
-        if lines in ("forward", "backward"):
-            end = stations[-1] if lines == "forward" else stations[0]
-            one_line = f" (the line towards {self._station_name(end)} only, where there are two)"
+        when = (f"Expected to reopen in about {duration_min:.0f} min" if duration_min
+                else "Reopening time not known, so trains heading for them take other routes")
         names = "; ".join(self._edge_label(e) for e in closed)
         self._log(f"⚠ DISRUPTION — {label or area['name']}: {len(closed)} section{'s' if len(closed) > 1 else ''} "
-                  f"{what}{(' ' + how) if how else ''}{one_line}: {names}. They stay closed until reopened.",
-                  "critical")
+                  f"{what}{(' ' + how) if how else ''}, both directions: {names}. {when}; "
+                  f"they stay closed until reopened.", "critical")
         return {"ok": True, "area_id": area["id"], "group": group, "edges": closed, **relief}
 
     def clear_area(self, area_id: str) -> Dict:
@@ -735,100 +719,22 @@ class SimulationEngine:
                       f"{'s' if len(reopened) > 1 else ''} back in use.", "info")
         return {"ok": True, "area_id": area_id, "reopened": reopened}
 
-    def _forward_alt_path(self, edges, start, destination, avoid_edge_id, already_visited, train_type="passenger"):
-        """Find a detour that doesn't send the train backward through ground
-        it has already covered, when that's possible; otherwise fall back to
-        an unrestricted search so the train is never stranded.
-
-        train_type gates dedicated freight-only corridors under NORMAL
-        operation: passenger services are not auto-routed onto them day to
-        day, freight and emergency trains may use them freely. This method
-        is only ever called from disaster/blocked-edge rerouting paths
-        (never from ordinary congestion routing), so as an emergency
-        exception a passenger train IS allowed onto a freight-only corridor
-        when it is the only way around a flood/track failure -- stranding a
-        passenger service indefinitely because a working track exists but
-        is off-limits by policy is worse than a one-off detour onto it.
-        """
-        # `edges` is kept for the callers' sake; the search runs on the
-        # engine's own adjacency (see _safe_path).
-        avoid_freight_only = train_type not in ("freight", "emergency")
-        avoid = (avoid_edge_id,)
-        forward = self._safe_path(start, destination, avoid, avoid_freight_only, already_visited)
-        if forward:
-            return forward
-        unrestricted = self._safe_path(start, destination, avoid, avoid_freight_only)
-        if unrestricted or not avoid_freight_only:
-            return unrestricted
-
-        # Passenger train, no passenger-legal detour anywhere -- try again
-        # allowing the freight-only corridor as an emergency exception.
-        emergency = (self._safe_path(start, destination, avoid, False, already_visited)
-                     or self._safe_path(start, destination, avoid, False))
-        if emergency:
-            self._log(
-                f"EMERGENCY DIVERSION — passenger route {start} → {destination}: "
-                f"no passenger-only detour exists around {avoid_edge_id}; routed "
-                f"via the freight corridor as a one-off exception.",
-                "warning",
-            )
-        return emergency
-
     def _apply_blocked_edge_safety(self, edge):
         """Immediately enforce a blocked section in train state.
         A train already on the section, however little of it it has run,
         stops exactly where it is until the section reopens: it neither
-        advances, reverses nor jumps back to the station behind it. Trains
-        waiting to enter the section are rerouted when possible. With only
-        one line out of use, only the trains on that line stop; the others
-        run on, and trains due on it take the other line (_can_enter).
-        """
-        one_line = bool(edge.closed_toward) and not edge.blocked
+        advances, reverses nor jumps back to the station behind it. A train
+        at its entrance stays at the station; what it does next (wait a
+        little, go round or turn back) is decided by _proactive_dispatch_check,
+        and trains further away by _proactive_route_audit."""
         for tr in self.trains:
             if tr.status in {"available", "arrived", "completed"}:
                 continue
             frm, to = tr.current_leg()
             if not frm or not to or not edge.connects(frm, to):
                 continue
-            if one_line:
-                # On the line that failed: running that way on its own line
-                # (with four lines, taken to be), or the other way on it after
-                # crossing over earlier. Trains entering later use the line in use.
-                if tr.progress > 0 and (to == edge.closed_toward) != tr.wrong_line:
-                    tr.failed_line = edge.id
-                    self._force_safety_hold(tr, edge)
-                continue
-
             if tr.progress > 0:
                 self._force_safety_hold(tr, edge)
-                continue
-            if tr.status == "held":
-                continue
-
-            # Waiting to enter the section: divert now if that beats waiting
-            # for it to reopen, otherwise wait at the station.
-            if self.optimization_on and not tr.manual_route and not tr.manual_hold:
-                outcome = self._divert_around(tr, edge, tr.route_idx, tr.route_idx)
-                if outcome == "diverted":
-                    tr.waiting_since = 0.0
-                    tr.waiting_reason = ""
-                    tr.status = "scheduled" if not tr.started else "waiting"
-                    continue
-                self._settle((tr.id, tr.service_id, edge.id, "at"), outcome)
-                if outcome == "no_path":
-                    self.routing_stats["route_requests"] += 1
-                    self.routing_stats["routes_calculated"] += 1
-                    self.routing_stats["failed_routes"] += 1
-                    self.routing_stats["failed_reroutes"] += 1
-                    self._log(
-                        f"ROUTE HOLD — {tr.service_id} has no safe path around "
-                        f"blocked {self._edge_label(edge.id)}.",
-                        "critical",
-                    )
-                tr.status = "waiting"
-                tr.waiting_reason = "blocked_ahead"
-                if tr.waiting_since <= 0:
-                    tr.waiting_since = self.sim_time
 
     def add_freight_order(self, origin: str, destination: str, cargo: str, quantity: float):
         """Spawns freight train(s) fulfilling a business shipment request.
@@ -1154,7 +1060,7 @@ class SimulationEngine:
         """Handle completion of one working without removing the physical train."""
         if tr.type == "emergency" and tr.mission_edge and not tr.returning_home:
             site = self._edge_by_id.get(tr.mission_edge)
-            if site is not None and self._closed(site):
+            if site is not None and site.blocked:
                 # At the site: it works there, clear of the platforms, until
                 # the section reopens, and looks again every minute.
                 if not tr.relief_working:
@@ -1295,10 +1201,8 @@ class SimulationEngine:
         """Distance plus penalties for how full the section is and the delay
         that predicts (the weights the congestion reroute has always used)."""
         occupancy = len(e.occupied_by)
-        # A double line with one line out of use carries one train at a time.
-        cap = 1 if (e.closed_toward and e.capacity >= 2 and e.capacity // 2 <= 1) else e.capacity
-        ratio = min(2.0, occupancy / cap) if cap > 0 else 1.0
-        predicted_delay = max(0.0, occupancy - max(0, cap - 1)) * 2.0
+        ratio = min(2.0, occupancy / e.capacity) if e.capacity > 0 else 1.0
+        predicted_delay = max(0.0, occupancy - max(0, e.capacity - 1)) * 2.0
         return e.length + 10.0 * ratio * ratio + 4.0 * predicted_delay
 
     def _live_best_route(self, origin: str, destination: str, avoid_freight_only: bool,
@@ -1427,17 +1331,28 @@ class SimulationEngine:
         """Running time from where a train is to route[idx], with its stops."""
         return self._path_minutes(tr, tr.route[tr.route_idx:idx + 1], tr.progress)
 
-    def _minutes_until_reopen(self, edge: Edge) -> float:
-        """Expected minutes until a closed section reopens. Closures stay until
-        the controller reopens them, so one past its expected time is assumed
-        to need OVERDUE_GUESS_MIN more."""
+    def _reopen_in(self, edge: Edge) -> Optional[float]:
+        """Minutes until a closed section is expected to reopen, or None when
+        that is not known: no time was given, or the time given has passed
+        (closures stay until the controller reopens them)."""
         recs = [d for d in self.disasters if d.get("active") and d.get("edge_id") == edge.id]
         if not recs:
             return 0.0
+        if any(d.get("clear_at") is None for d in recs):
+            return None
         left = max(d["clear_at"] for d in recs) - self.sim_time
         if left > 0:
             return left
-        return self.OVERDUE_GUESS_MIN if any(d.get("manual") for d in recs) else 0.0
+        return None if any(d.get("manual") for d in recs) else 0.0
+
+    def _closed_since(self, edge: Edge) -> float:
+        """When the section's current closure began."""
+        times = [d.get("since", self.sim_time) for d in self.disasters
+                 if d.get("active") and d.get("edge_id") == edge.id]
+        return min(times) if times else self.sim_time
+
+    CLOSURE_WAIT_MIN = 10.0  # at a closed section with no known reopening time: wait this long, then go round
+    TURN_BACK_MIN = 15.0     # a way round that starts by turning back must save this much over one ahead
 
     DETOUR_RETRY_MIN = 5.0  # simulated minutes before a train waiting for a closed section weighs a detour again
 
@@ -1451,7 +1366,7 @@ class SimulationEngine:
         Leaving these out made a train decide to wait "until the reopening" at
         a single line with another train stuck on it, and then stand there for
         the hour that train took to crawl off the section."""
-        single = edge.capacity <= 1 or self._single_line_working(edge)
+        single = edge.capacity <= 1
         tracks = 1 if single else max(1, edge.capacity // 2)
         total = 0.0
         for t in self.trains:
@@ -1483,52 +1398,149 @@ class SimulationEngine:
         return self._no_detour.get(key, float("-inf")) > self.sim_time
 
     def _divert_around(self, tr: Train, edge: Edge, edge_idx: int, splice_idx: int) -> str:
-        """Take a detour round the closed section at route[edge_idx], from
-        route[splice_idx], if it pays.
+        """Take another route round the closed section at route[edge_idx],
+        from route[splice_idx], when that pays.
+
+        Reopening time not known (none was given, or the time given has
+        passed): there is nothing to wait for, so the train takes the best
+        other route at once. Reopening time known: it waits instead if that
+        loses less time, counting the closure still to run and the trains
+        queued for the section (_queue_minutes) against the detour's extra
+        running time. The new route may start by turning back where that is
+        clearly the better way (_detour_path). The extra running time counts
+        as delay, since the train arrives that much later.
 
         Returns "diverted" when the train now runs a route that avoids the
         section; "after_reopen" when it will only get there after the section
         has reopened and the trains queued for it have gone; "wait" when
         waiting for its turn loses less time than the detour; "no_path" when
-        there is no way round. The wait counts the closure still to run and
-        the queue for the section (_queue_minutes). The detour's extra running
-        time counts as delay, since the train will arrive that much later.
+        there is no other route.
 
-        Before this, every train with a closed section anywhere on its route
-        was diverted at once: a train still in Kerala took a long detour round
-        a 42-minute flood in Gujarat that would have reopened hours before it
-        got there, and detours cost nothing in the delay figures or in the
-        closure forecast."""
+        Before the reopening time counted, every train with a closed section
+        anywhere on its route was diverted at once: a train still in Kerala
+        took a long detour round a 42-minute flood in Gujarat that would have
+        reopened hours before it got there. Now that a closure with no known
+        end does divert trains at once, they go back to their booked route if
+        it reopens before they reach the detour (_restore_booked_routes)."""
         start, destination = tr.route[splice_idx], tr.route[-1]
         if start == destination:
             return "no_path"
-        wait = (self._minutes_until_reopen(edge) + self._queue_minutes(tr, edge, tr.route[edge_idx])
-                - self._minutes_to(tr, edge_idx))
-        if wait <= 0:
-            return "after_reopen"
-        alt = self._forward_alt_path(self.edges, start, destination, avoid_edge_id=edge.id,
-                                     already_visited=set(tr.route[:splice_idx]), train_type=tr.type)
+        reopen_in = self._reopen_in(edge)
+        wait = None
+        if reopen_in is not None:
+            wait = (reopen_in + self._queue_minutes(tr, edge, tr.route[edge_idx])
+                    - self._minutes_to(tr, edge_idx))
+            if wait <= 0:
+                return "after_reopen"
+        alt, via_freight = self._detour_path(tr, start, destination, edge.id, set(tr.route[:splice_idx]))
         if not alt or len(alt) < 2:
             return "no_path"
         extra = max(0.0, self._path_minutes(tr, alt) - self._path_minutes(tr, tr.route[splice_idx:]))
-        if extra >= wait:
+        if wait is not None and extra >= wait:
             return "wait"
         # Keep the ground already covered, and the section in progress, so
         # route_idx and progress still describe where the train is.
+        booked, was_rerouted = tr.route, tr.rerouted
         tr.route = tr.route[:splice_idx] + alt
         tr.rerouted = True
         tr.delay += extra
-        self.saved_log.append((self.sim_time, edge.from_id, wait - extra))
+        self._remember_detour(tr, edge, booked, splice_idx, extra, was_rerouted)
+        if wait is not None:
+            self.saved_log.append((self.sim_time, edge.from_id, wait - extra))
         self.routing_stats["route_requests"] += 1
         self.routing_stats["routes_calculated"] += 1
         self.routing_stats["safe_routes"] += 1
         self.routing_stats["successful_reroutes"] += 1
-        self._log(
-            f"AUTO REROUTE — {tr.service_id} diverted round blocked {self._edge_label(edge.id)}, "
-            f"{extra:.0f} min longer instead of about {wait:.0f} min waiting: {self._route_text(tr.route)}.",
-            "reroute",
-        )
+        back = splice_idx > 0 and alt[1] == booked[splice_idx - 1]
+        how = f"turns back at {self._station_name(start)} and goes" if back else "goes"
+        why = (f"{extra:.0f} min longer instead of about {wait:.0f} min waiting" if wait is not None
+               else f"its reopening time is not known; {extra:.0f} min longer")
+        self._log(f"AUTO REROUTE — {tr.service_id} {how} round closed {self._edge_label(edge.id)}, {why}: "
+                  f"{self._route_text(tr.route)}.", "reroute")
+        if via_freight:
+            self._log(f"EMERGENCY DIVERSION — {tr.service_id}: no passenger line runs round "
+                      f"{self._edge_label(edge.id)}; it is routed over the freight corridor as a one-off "
+                      f"exception.", "warning")
         return "diverted"
+
+    def _detour_path(self, tr: Train, start: str, destination: str, avoid_edge_id: str,
+                     behind) -> Tuple[Optional[List[str]], bool]:
+        """The best route round a closed section from station `start`, and
+        whether it needs a freight-only corridor: on ahead where there is a
+        way, or turning back (through stations already passed, `behind`)
+        where that is the only way or quicker by TURN_BACK_MIN or more.
+        Passenger trains keep off the freight-only corridors unless that is
+        the only way round."""
+        passenger = tr.type not in ("freight", "emergency")
+        for keep_off in ((True, False) if passenger else (False,)):
+            ahead = self._safe_path(start, destination, (avoid_edge_id,), keep_off, behind)
+            anyway = self._safe_path(start, destination, (avoid_edge_id,), keep_off)
+            best = ahead
+            if anyway and (not ahead or (anyway != ahead and self._path_minutes(tr, anyway) + self.TURN_BACK_MIN
+                                         < self._path_minutes(tr, ahead))):
+                best = anyway
+            if best:
+                return best, passenger and not keep_off
+        return None, False
+
+    def _remember_detour(self, tr: Train, edge: Edge, booked: List[str], splice_idx: int, extra: float,
+                         was_rerouted: bool):
+        """Note where a detour leaves the booked route (the last station they
+        share), so the train can go back to its booked route if the section
+        reopens before it gets there."""
+        new = tr.route
+        branch = splice_idx
+        while branch + 1 < len(new) and branch + 1 < len(booked) and new[branch + 1] == booked[branch + 1]:
+            branch += 1
+        self._detours[tr.id] = {"edge": edge.id, "booked": booked, "now": tuple(new), "branch": branch,
+                                "extra": extra, "was_rerouted": was_rerouted}
+
+    def _restore_booked_routes(self, edge: Edge):
+        """A section has reopened: trains sent round it that have not yet left
+        their booked route go back to it, if it is open all the way."""
+        if not self._detours:
+            return
+        by_id = {t.id: t for t in self.trains}
+        for tid, rec in list(self._detours.items()):
+            if rec["edge"] != edge.id:
+                continue
+            del self._detours[tid]
+            tr = by_id.get(tid)
+            if tr is None or tuple(tr.route) != rec["now"]:
+                continue  # its route has changed since
+            if tr.route_idx > rec["branch"] or (tr.route_idx == rec["branch"] and tr.progress > 0):
+                continue  # already on its way round
+            booked = rec["booked"]
+            rest = booked[tr.route_idx:]
+            legs = [self._find_edge(a, b) for a, b in zip(rest, rest[1:])]
+            if any(e is None or e.blocked for e in legs):
+                continue  # another section on it is still closed
+            tr.route = list(booked)
+            tr.delay = max(0.0, tr.delay - rec["extra"])
+            tr.rerouted = rec["was_rerouted"]
+            self._log(f"ROUTE RESTORED — {tr.service_id} goes back to its booked route: "
+                      f"{self._edge_label(edge.id)} has reopened.", "reroute")
+
+    def _note_overdue(self):
+        """A closure past the time it was expected to reopen: its reopening
+        time is no longer known, so trains heading for it decide again, and
+        take another route (_divert_around)."""
+        due = [d for d in self.disasters
+               if d.get("active") and d.get("manual") and d.get("clear_at") is not None
+               and not d.get("overdue") and self.sim_time >= d["clear_at"]]
+        if not due:
+            return
+        closures = False
+        for d in due:
+            d["overdue"] = True
+            if d.get("incident_type") != "speed_restriction":
+                closures = True
+                self._log(f"OVERDUE — {self._edge_label(d['edge_id'])} was expected to reopen by "
+                          f"{fmt_clock(d['clear_at'])}; its reopening time is no longer known, so trains "
+                          f"heading for it take another route.", "warning")
+        if closures:
+            self._no_detour.clear()
+            self._proactive_route_audit()
 
     def _proactive_route_audit(self):
         """When a section closes, decide for every train that has it further
@@ -1559,18 +1571,12 @@ class SimulationEngine:
 
     # ---------------- core tick ----------------
     def _blocked_edge_for_train(self, tr):
-        """The closed section the train is on or about to enter, or the
-        section whose line it is caught on when only that line is out of use
-        (a train at the entrance then takes the other line instead)."""
+        """The closed section the train is on or about to enter, or None."""
         frm, to = tr.current_leg()
         if not frm or not to:
             return None
         edge = self._find_edge(frm, to)
-        if edge is None:
-            return None
-        if edge.blocked:
-            return edge
-        if edge.closed_toward and tr.failed_line == edge.id and tr.progress > 0:
+        if edge is not None and edge.blocked:
             return edge
         return None
 
@@ -1614,12 +1620,8 @@ class SimulationEngine:
         key = f"{tr.id}:{edge.id}"
         if key not in self._safety_logged:
             self._safety_logged.add(key)
-            if edge.closed_toward and not edge.blocked:
-                where = (f"on the failed line towards {self._station_name(edge.closed_toward)} of "
-                         f"{self._edge_label(edge.id)} until that line is restored")
-            else:
-                where = f"on blocked {self._edge_label(edge.id)} until the section reopens"
-            self._log(f"SAFETY HOLD — {tr.service_id} stopped where it is {where}.", "critical")
+            self._log(f"SAFETY HOLD — {tr.service_id} stopped where it is on blocked "
+                      f"{self._edge_label(edge.id)} until the section reopens.", "critical")
 
     def _release_safety_hold(self, tr):
         """The section under a stopped train has reopened: let it run on."""
@@ -1651,13 +1653,31 @@ class SimulationEngine:
                 self._force_safety_hold(tr, current_block)
                 return False
 
-            # At the entrance of a blocked section: never enter it. Divert if
-            # that beats waiting for its turn after it reopens; a train that
-            # waits weighs the detour again every few minutes (_settle). The
-            # decision made on the way ("it will have reopened by then") does
-            # not carry over: the train is here and the section is not open.
+            # At the station before a closed section: it never enters it.
+            # Reopening time known: it takes another route when that beats
+            # waiting for its turn after the reopening, weighed again every
+            # few minutes (_settle). Not known: it waits CLOSURE_WAIT_MIN in
+            # case the section reopens soon, then takes another route,
+            # turning back if that is the way (_divert_around).
+            tr.status = "waiting"
+            tr.waiting_reason = "blocked_ahead"
+            if tr.waiting_since <= 0:
+                tr.waiting_since = self.sim_time
             key = (tr.id, tr.service_id, current_block.id, "at")
             if self.optimization_on and not tr.manual_route and not tr.manual_hold and not self._settled(key):
+                # Waiting for this closure: since it closed, or since the
+                # train got here if later (not any wait before the closure).
+                waited = self.sim_time - max(tr.waiting_since, self._closed_since(current_block))
+                if self._reopen_in(current_block) is None and waited < self.CLOSURE_WAIT_MIN:
+                    self._no_detour[key] = self.sim_time + (self.CLOSURE_WAIT_MIN - waited)
+                    note = f"{tr.id}:wait:{current_block.id}"
+                    if note not in self._ahead_logged:
+                        self._ahead_logged.add(note)
+                        self._log(f"WAITING — {tr.service_id} waits at {self._station_name(tr.route[tr.route_idx])} "
+                                  f"up to {self.CLOSURE_WAIT_MIN:.0f} min in case closed "
+                                  f"{self._edge_label(current_block.id)} reopens, then takes another route.",
+                                  "warning")
+                    return False
                 outcome = self._divert_around(tr, current_block, tr.route_idx, tr.route_idx)
                 if outcome == "diverted":
                     tr.safety_hold = False
@@ -1666,11 +1686,17 @@ class SimulationEngine:
                     tr.status = "scheduled" if not tr.started else "waiting"
                     return False
                 self._settle(key, outcome)
-
-            tr.status = "waiting"
-            tr.waiting_reason = "blocked_ahead"
-            if tr.waiting_since <= 0:
-                tr.waiting_since = self.sim_time
+                note = f"{tr.id}:hold:{current_block.id}"
+                if outcome == "no_path" and note not in self._ahead_logged:
+                    self._ahead_logged.add(note)
+                    self.routing_stats["route_requests"] += 1
+                    self.routing_stats["routes_calculated"] += 1
+                    self.routing_stats["failed_routes"] += 1
+                    self.routing_stats["failed_reroutes"] += 1
+                    self._log(f"ROUTE HOLD — {tr.service_id} has no other route round blocked "
+                              f"{self._edge_label(current_block.id)}; it waits at "
+                              f"{self._station_name(tr.route[tr.route_idx])} until the section reopens.",
+                              "critical")
             return False
 
         # A blocked section further along the route: divert before reaching it
@@ -1699,12 +1725,14 @@ class SimulationEngine:
             # above). Stopping it here, perhaps hundreds of km away, is what
             # once made the whole network seize up the moment a flood hit.
             note = f"{tr.id}:{ahead.id}"
-            if note not in self._ahead_logged:
+            if note not in self._ahead_logged and self.optimization_on:
                 self._ahead_logged.add(note)
+                why = ("there is no other route" if self._reopen_in(ahead) is None
+                       else "no other route saves time")
                 self._log(
                     f"NOTICE — {tr.service_id}: {self._edge_label(ahead.id)} is blocked further "
-                    f"along its route and no detour saves time; it carries on and will wait "
-                    f"there if the section is still closed.",
+                    f"along its route and {why}; it carries on and will wait there if the "
+                    f"section is still closed.",
                     "warning",
                 )
             return True
@@ -1864,6 +1892,7 @@ class SimulationEngine:
         self._run_scheduled_incidents()
         # Incident clearance is processed before dispatch.
         self._maybe_clear_disaster()
+        self._note_overdue()
         # If an incident cleared, trains may be released; if not, the sweep
         # keeps every occupied blocked section frozen.
         self._enforce_blocked_sections()
@@ -1993,10 +2022,9 @@ class SimulationEngine:
         Returns (train to go first, "pass" or "cross"), or None."""
         if tr.priority >= max(PRIORITY_WEIGHT) or tr.route_idx + 1 >= len(tr.route):
             return None
-        single = edge.capacity <= 1 or self._single_line_working(edge)
-        own = edge.capacity // 2 - (1 if edge.closed_toward == tr.route[tr.route_idx + 1] else 0)
-        if not single and own > 1:
-            return None  # a spare track this way: a faster train overtakes on it
+        single = edge.capacity <= 1
+        if not single and edge.capacity // 2 > 1:
+            return None  # a spare track each way: a faster train overtakes on it
         held = self._waiting_minutes(tr) if tr.waiting_reason == "precedence" else 0.0
         if held >= self.PRECEDENCE_MAX_HOLD_MIN:
             return None
@@ -2083,11 +2111,8 @@ class SimulationEngine:
             return False
         if not self._can_enter(tr, edge):
             pending_edges.setdefault(self._track_key(tr, edge), []).append(tr)
-            # Waiting its turn on a line worked as a single line is waiting
-            # all the same; it may still find a way round (_try_auto_reroute_waiting).
-            reason = "single_line" if self._single_line_working(edge) else "congestion"
-            self._set_waiting(tr, reason, dt)
-            self._try_auto_reroute_waiting(tr, reason)
+            self._set_waiting(tr, "congestion", dt)
+            self._try_auto_reroute_waiting(tr, "congestion")
             return False
         give = self._precedence_for(tr, frm, edge)
         if give:
@@ -2100,9 +2125,6 @@ class SimulationEngine:
         self._release_platform(frm, tr.id)
         if tr.id not in edge.occupied_by:
             edge.occupied_by.append(tr.id)
-        # Its own line is out of use: it crosses over and runs on the other.
-        tr.wrong_line = self._single_line_working(edge) and self._heading(tr) == edge.closed_toward
-        tr.failed_line = ""
         tr.status = "running"
         tr.progress = 1e-6
         tr.safety_hold = False
@@ -2141,8 +2163,6 @@ class SimulationEngine:
                 edge.occupied_by.remove(tr.id)
             tr.route_idx += 1
             tr.progress = 0.0
-            tr.wrong_line = False  # back on its own line at the station
-            tr.failed_line = ""
             station = tr.route[tr.route_idx]
             if tr.route_idx >= len(tr.route) - 1:
                 self._arrive_final(tr, station, arrived_at)
@@ -2154,8 +2174,7 @@ class SimulationEngine:
             nxt = self._find_edge(station, tr.route[tr.route_idx + 1])
             if (nxt is None or nxt.blocked or not self._can_enter(tr, nxt)
                     or (station in JUNCTION_STATION_IDS and not self._junction_available(station))):
-                reason = "single_line" if nxt is not None and self._single_line_working(nxt) else "congestion"
-                self._set_waiting(tr, reason, 0.0)  # stands at the signal
+                self._set_waiting(tr, "congestion", 0.0)  # stands at the signal
                 tr.kmh = 0.0
                 return
             give = self._precedence_for(tr, station, nxt)
@@ -2215,35 +2234,10 @@ class SimulationEngine:
     def _direction_of(self, tr: Train, edge: Edge) -> bool:
         return tr.route[tr.route_idx] == edge.from_id
 
-    def _heading(self, tr: Train) -> Optional[str]:
-        """The station a train is running towards on its current section."""
-        return tr.route[tr.route_idx + 1] if tr.route_idx + 1 < len(tr.route) else None
-
-    @staticmethod
-    def _single_line_working(edge: Edge) -> bool:
-        """One line of a double line out of use: the other carries both
-        directions, one train at a time, as railways work it."""
-        return bool(edge.closed_toward) and edge.capacity >= 2 and edge.capacity // 2 <= 1
-
-    @staticmethod
-    def _closed(edge: Edge) -> bool:
-        """The whole section or one of its lines is out of use."""
-        return edge.blocked or bool(edge.closed_toward)
-
-    def _lines_restored(self, edge: Edge):
-        """A section's lines are back in use: no train is caught on a failed
-        line of it any more (they are released by _enforce_blocked_sections)."""
-        for tr in self.trains:
-            if tr.failed_line == edge.id:
-                tr.failed_line = ""
-
     def _track_key(self, tr: Train, edge: Edge) -> str:
-        """Single lines, and double lines worked as a single line while one
-        line is out of use, are one resource for both directions; double and
-        multiple lines otherwise have their own tracks each way."""
-        if edge.capacity <= 1 or self._single_line_working(edge):
-            return edge.id
-        return f"{edge.id}|{int(self._direction_of(tr, edge))}"
+        """Single lines are one resource for both directions; double and
+        multiple lines have their own tracks each way."""
+        return edge.id if edge.capacity <= 1 else f"{edge.id}|{int(self._direction_of(tr, edge))}"
 
     def _can_enter(self, tr: Train, edge: Edge) -> bool:
         """May the train enter this section now?
@@ -2251,43 +2245,22 @@ class SimulationEngine:
         Single line: only when no train is on it in either direction. Double
         line: a track each way (four lines: two each way), so trains the other
         way never block. Absolute block: one train per track. Automatic
-        signalling: several per track, each a block behind the one ahead.
-
-        One line out of use (edge.closed_toward): trains stopped on it are off
-        the lines in use. On a double line the other line is then worked as a
-        single line: one train at a time in either direction, trains for the
-        failed line crossing over to it (wrong_line). With more lines, that
-        direction keeps its remaining ones."""
+        signalling: several per track, each a block behind the one ahead."""
         if tr.id in edge.occupied_by:
             return True
         fwd = self._direction_of(tr, edge)
-        same, opposite, head_on = [], 0, False
+        same, opposite = [], 0
         for tid in edge.occupied_by:
             o = self._tb.get(tid) if hasattr(self, "_tb") else None
             if o is None or o.route_idx + 1 >= len(o.route):
                 continue
-            if edge.closed_toward and o.failed_line == edge.id:
-                continue  # stopped on the line that is out of use
-            o_fwd = self._direction_of(o, edge)
-            if o.wrong_line:
-                # Crossed over to the other direction's line: coming towards
-                # us on ours, or alongside us on the other one.
-                if o_fwd != fwd:
-                    head_on = True
-                else:
-                    opposite += 1
-                continue
-            if o_fwd == fwd:
+            if self._direction_of(o, edge) == fwd:
                 same.append(o)
             else:
                 opposite += 1
-        if edge.capacity <= 1 or self._single_line_working(edge):
-            return not same and not opposite and not head_on
-        if head_on:
-            return False  # a train worked over our line is still on it
+        if edge.capacity <= 1:
+            return not same and not opposite
         tracks = max(1, edge.capacity // 2)
-        if edge.closed_toward and edge.closed_toward == self._heading(tr):
-            tracks = max(1, tracks - 1)
         if not edge.auto_signal:
             return len(same) < tracks
         if len(same) >= tracks * max(1, int(edge.length / self.BLOCK_KM)):
@@ -2306,8 +2279,8 @@ class SimulationEngine:
         ahead = 2.0
         for tid in edge.occupied_by:
             o = self._tb.get(tid) if hasattr(self, "_tb") else None
-            if o is None or o is tr or o.route_idx + 1 >= len(o.route) or o.wrong_line != tr.wrong_line:
-                continue  # (on the other line)
+            if o is None or o is tr or o.route_idx + 1 >= len(o.route):
+                continue
             if self._direction_of(o, edge) == fwd and o.progress > tr.progress:
                 ahead = min(ahead, o.progress)
         if ahead > 1.0:
@@ -2371,10 +2344,9 @@ class SimulationEngine:
             self._log(f"SCENARIO — {x['label']}.", "critical")
             area = self._area_by_id.get(x.get("area_id", ""))
             if area is not None and x.get("edges"):
-                self._disrupt_sections(area, x["edges"], x["action"], x["minutes"], x.get("lines", "both"),
-                                       label=x["label"])
+                self._disrupt_sections(area, x["edges"], x["action"], x.get("minutes"), label=x["label"])
             else:
-                self.control_track(x["edge_id"], x["action"], x["minutes"], x.get("limit_kmh"))
+                self.control_track(x["edge_id"], x["action"], x.get("minutes"), x.get("limit_kmh"))
 
     def _prune_logs(self):
         if len(self.arrivals_log) > 4000:
@@ -2439,8 +2411,8 @@ class SimulationEngine:
         at = self.sim_time + inc["after"]
         if "area" in inc:
             self.scheduled_incidents = [{"at": at, "area_id": area["id"], "edges": sections,
-                                         "action": inc["action"], "minutes": inc["minutes"],
-                                         "lines": inc.get("lines", "both"), "label": inc["label"]}]
+                                         "action": inc["action"], "minutes": inc.get("minutes"),
+                                         "label": inc["label"]}]
         else:
             by_ref = {s.ref: s.id for s in self.stations if s.ref}
             a, b = (by_ref.get(c) for c in inc["between"])
@@ -2459,7 +2431,7 @@ class SimulationEngine:
             edge = max(edges, key=lambda e: use.get(e.id, 0))
             sections = [edge.id]
             self.scheduled_incidents = [{"at": at, "edge_id": edge.id, "action": inc["action"],
-                                         "minutes": inc["minutes"], "limit_kmh": inc.get("limit_kmh"),
+                                         "minutes": inc.get("minutes"), "limit_kmh": inc.get("limit_kmh"),
                                          "label": inc["label"]}]
         self.demo = {"area": {"type": area_type, "id": area_id}, "title": demo["title"], "text": demo["text"],
                      "incident": inc["label"], "incident_at": at, "edge_id": sections[0], "edge_ids": sections}
@@ -2481,7 +2453,8 @@ class SimulationEngine:
         # Live closures are reopened by the controller (manual); only the
         # closure forecast's copies of the network clear them on a timer.
         due = [d for d in self.disasters
-               if d.get("active") and not d.get("manual") and self.sim_time >= d.get("clear_at", 0)]
+               if d.get("active") and not d.get("manual") and d.get("clear_at") is not None
+               and self.sim_time >= d["clear_at"]]
         if not due:
             return
         remaining = [d for d in self.disasters if d not in due]
@@ -2499,9 +2472,8 @@ class SimulationEngine:
                 was_restriction = d.get("incident_type") == "speed_restriction"
                 edge.blocked = False
                 edge.caution = 0.0
-                edge.closed_toward = ""
                 edge.incident_type = ""
-                self._lines_restored(edge)
+                self._restore_booked_routes(edge)
                 # Trains stopped on it are released by _enforce_blocked_sections(),
                 # which step() runs straight after this.
                 self._ahead_logged = {k for k in self._ahead_logged if not k.endswith(f":{edge_id}")}

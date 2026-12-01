@@ -9,7 +9,6 @@ import {
 import { areaTrains, busiestSection, edgeTouchesArea } from "../lib/zones";
 
 const KIND = { hub: "Major station", junction: "Junction", city: "Station", yard: "Yard", depot: "Depot" };
-const FLOOD_MIN = 42;
 
 function StationList({ label, stations, live, pick }) {
   const [query, setQuery] = useState("");
@@ -209,8 +208,8 @@ export default function AreaDetail({ type, area, topo, live, pick, focusOn, act 
               type="button"
               className="btn btn-danger"
               onClick={() => {
-                act(() => api.trackControl(busiest.edge.id, "flood", FLOOD_MIN),
-                  closedMessage(topo, `Flooded ${busiestName} until you reopen it.`));
+                act(() => api.trackControl(busiest.edge.id, "flood"),
+                  closedMessage(topo, `Flooded ${busiestName}, both directions, until you reopen it.`));
                 focusOn({ type: "edge", id: busiest.edge.id });
               }}
             >
