@@ -106,30 +106,52 @@ def resolve_departure_order(requests: List[Dict]) -> List[str]:
     return [r["id"] for r in ordered]
 
 
-def what_if_compare(engine, edge_id: Optional[str] = None, block_duration_min: float = 42, horizon_min: float = 120) -> Dict:
-    """
-    Runs two forked simulations forward from the current live state:
-      Scenario A: track blocks, optimizer OFF (trains queue and wait)
-      Scenario B: track blocks, optimizer ON  (trains reroute via alt path)
-    Returns predicted total network delay for each, so the operator can see
-    the quantified benefit of rerouting before committing to it.
-    """
-    from typing import Optional
-    from .simulation import SimulationEngine  # local import avoids circular import
+def what_if_forks(engine) -> Dict[tuple, object]:
+    """Four copies of the live state for what_if_compare(), keyed by
+    (auto-routing on, section closed). Copying has to happen while the live
+    engine is not mid-tick, so a server copies here first and can run the
+    forecast itself off its event loop."""
+    forks = {}
+    for routing in (False, True):
+        for closed in (False, True):
+            fork = engine.fork()
+            fork.optimization_on = routing
+            forks[(routing, closed)] = fork
+    return forks
 
+
+def what_if_compare(engine, edge_id: Optional[str] = None, block_duration_min: float = 42, horizon_min: float = 120,
+                    forks: Optional[Dict[tuple, object]] = None) -> Dict:
+    """
+    Forecasts the delay a section closure causes, on forks of the live state:
+      trains hold:  closure with auto-routing OFF (trains wait for it to reopen)
+      auto-routing: closure with auto-routing ON  (trains take detours)
+    Each is measured against the same run without the closure, so the figures
+    are the closure's own cost rather than all the delay on the network, and
+    the operator can see what rerouting saves before committing to it.
+    """
     edge_id = edge_id or getattr(engine, "default_disaster_edge", "BC")
+    forks = forks or what_if_forks(engine)
 
-    def run(optimization_on: bool) -> float:
-        fork = engine.fork()
-        fork.optimization_on = optimization_on
-        fork.trigger_disaster(edge_id=edge_id, duration_min=block_duration_min, silent=True)
-        ticks = int(horizon_min / fork.delta_min_per_tick)
+    def run(optimization_on: bool, closed: bool) -> float:
+        """Delay gained over the horizon. Each tick covers delta_min_per_tick *
+        speed_mult simulated minutes, so the tick count depends on the live
+        speed; and a train's delay restarts at zero when it forms its next
+        working, so the delay gained is summed tick by tick rather than read
+        off once at the end."""
+        fork = forks[(optimization_on, closed)]
+        if closed:
+            fork.trigger_disaster(edge_id=edge_id, duration_min=block_duration_min, silent=True)
+        ticks = max(1, round(horizon_min / (fork.delta_min_per_tick * fork.speed_mult)))
+        added = 0.0
         for _ in range(ticks):
+            before = {t.id: t.delay for t in fork.trains}
             fork.step()
-        return sum(t.delay for t in fork.trains)
+            added += sum(max(0.0, t.delay - before.get(t.id, 0.0)) for t in fork.trains)
+        return added
 
-    naive_delay = run(optimization_on=False)
-    optimized_delay = run(optimization_on=True)
+    naive_delay = max(0.0, run(False, closed=True) - run(False, closed=False))
+    optimized_delay = max(0.0, run(True, closed=True) - run(True, closed=False))
     saved = naive_delay - optimized_delay
     pct = (saved / naive_delay * 100) if naive_delay > 0 else 0.0
 

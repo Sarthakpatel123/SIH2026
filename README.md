@@ -85,6 +85,28 @@ Open <http://localhost:5173>. Vite proxies `/api` and `/ws` to port 8000.
 - The map key can highlight the sections that cross a repaired gap in the
   OpenStreetMap data.
 
+### How incidents, holds and reroutes behave
+
+- A train already on a section that floods or fails **stops where it is** and
+  waits there until the section reopens, by its timer or with **Reopen**. It
+  never jumps back to the station behind it.
+- Trains heading for a closed section take a detour only when the detour
+  beats waiting for the section to reopen. A train that will only get there
+  after it has reopened keeps its route. Without auto-routing, trains wait at
+  the station before the section.
+- **Hold train** stops a train at the station it is at, or at the next one if
+  it is between stations. **Reroute train** works the same way: a train
+  between stations runs on to the next one and takes the new route from there.
+- A train's **delay** is the time it has lost: waiting for platforms, sections
+  and junctions, stopped by an incident, held by the controller, and the extra
+  running time of a detour. A train is on time if it arrives no more than
+  15 minutes late.
+- The **closure forecast** compares the delay a closure causes, once with
+  trains holding and once with auto-routing, each against the same period
+  without the closure. It runs on a copy of the live network, so the live
+  simulation keeps going meanwhile.
+- **Relief trains** for an incident set out from the nearest terminal.
+
 ## Architecture
 
 ```

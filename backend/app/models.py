@@ -80,7 +80,9 @@ class Train:
     scheduled_arrival: float = 0.0
     actual_arrival: float = 0.0
     turnaround_until_tick: int = 0
-    delay: float = 0.0     # accumulated delay minutes (congestion only, not scheduled dwell)
+    delay: float = 0.0     # minutes lost this working: waiting for platforms, sections and junctions,
+                           # stopped by an incident, held by the controller, and the extra running time
+                           # of detours (booked station stops are not delay)
     rerouted: bool = False
     returning_home: bool = False
     base_route: List[str] = field(default_factory=list)  # original working pattern for turnaround reference
@@ -91,9 +93,9 @@ class Train:
     started: bool = False
     dwell_until_tick: int = 0  # tick before which this train may not depart its current platform
     waiting_since_tick: int = 0  # first tick of the current operational wait
-    waiting_reason: str = ""       # platform | congestion | blocked | interlocking | route
+    waiting_reason: str = ""       # platform | congestion | route (junction) | blocked_ahead | safety_hold | invalid_route
     auto_routing_attempts: int = 0
-    safety_hold: bool = False  # hard stop on a blocked section; does not accumulate delay
+    safety_hold: bool = False  # stopped where it is on a blocked section until the section reopens
     cargo: str = ""         # freight only: goods type being hauled this working
     quantity: float = 0.0   # freight only: tonnes being hauled this working
     priority: int = field(init=False)

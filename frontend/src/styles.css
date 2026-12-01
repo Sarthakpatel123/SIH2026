@@ -491,7 +491,7 @@ ol, ul {
   cursor: pointer;
 }
 
-.picker-results li:hover,
+.picker-results li.is-active,
 .search-results li.is-active {
   background: var(--panel-2);
 }

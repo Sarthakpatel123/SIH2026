@@ -3,7 +3,7 @@ import { api } from "../api";
 import StationPicker from "../components/StationPicker";
 import { trainWhere } from "./Fleet";
 import {
-  fmtDuration, fmtKm, fmtNum, stationName, trainStatusText, trainTypeLabel, zoneName,
+  fmtDuration, fmtKm, fmtNum, onSection, stationName, trainStatusText, trainTypeLabel, zoneName,
 } from "../lib/network";
 import { zonesAhead } from "../lib/zones";
 
@@ -23,7 +23,7 @@ export default function TrainDetail({ train, topo, act, pick, focusOn }) {
   let km = 0;
   for (let k = idx; k < route.length - 1; k++) {
     const e = topo.edgeBetween(route[k], route[k + 1]);
-    km += e ? e.length * (k === idx && train.status === "running" ? 1 - (train.progress || 0) : 1) : 0;
+    km += e ? e.length * (k === idx && onSection(train) ? 1 - train.progress : 1) : 0;
     if (upcoming.length < 6) upcoming.push({ id: route[k + 1], km });
   }
   const tone = held ? "is-danger" : train.status === "waiting" ? "is-caution" : "";
@@ -62,7 +62,12 @@ export default function TrainDetail({ train, topo, act, pick, focusOn }) {
         <button
           type="button"
           className={`btn ${held ? "btn-clear" : ""}`}
-          onClick={() => act(() => api.holdTrain(train.id, !held), held ? `Released ${train.service_id}.` : `Holding ${train.service_id} at its next signal.`)}
+          onClick={() => act(
+            () => api.holdTrain(train.id, !held),
+            held
+              ? `Released ${train.service_id}.`
+              : `${train.service_id} will be held at ${stationName(topo, route[onSection(train) ? idx + 1 : idx])}.`,
+          )}
         >
           {held ? "Release train" : "Hold train"}
         </button>

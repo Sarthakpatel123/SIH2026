@@ -16,11 +16,20 @@ from typing import List, Dict, Optional, Set
 
 from .models import Station, Edge, Train
 from .network import (
-    STATIONS, fresh_edges, find_edge, find_alt_path, find_path_avoiding_edges,
+    STATIONS, fresh_edges, find_edge, find_alt_path,
     DISASTER_EDGE_ID, DISASTER_DURATION_MIN, START_CLOCK_MIN, fmt_clock, EMERGENCY_DEPOT_ID,
     JUNCTION_STATION_IDS, compute_junction_ids,
 )
 from .optimizer import resolve_network_tick
+
+
+def _km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    """Great-circle distance in km."""
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lng2 - lng1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 12742.0 * math.asin(min(1.0, math.sqrt(a)))
+
 
 # Minimum scheduled halt at an intermediate station before a train may depart
 # again -- boarding/alighting for passenger services, longer for freight
@@ -105,6 +114,9 @@ class SimulationEngine:
         self._next_freight_seq = 1
         self.junction_locks: Dict[str, int] = {}
         self._reroute_after: Dict[str, int] = {}  # train id -> first tick it may try another congestion reroute
+        self._safety_logged: Set[str] = set()  # "train:section" safety stops already logged
+        self._ahead_logged: Set[str] = set()   # "train:section" blocked-ahead notices already logged
+        self._no_detour: Set[tuple] = set()    # (train, working, section) searched in vain since the last closure change
         self._freight_cycle = self._timetabled_freight()
         self.routing_stats = {"route_requests": len(self.trains), "safe_routes": len(self.trains), "failed_routes": 0, "routes_calculated": len(self.trains), "successful_reroutes": 0, "failed_reroutes": 0, "manual_routes": 0}
         self._log(f"[{self.server_name}] Simulation initialized. {len(self.stations)} stations, {len(self.edges)} track segments, {len(self.trains)} scheduled services.", "info")
@@ -137,6 +149,92 @@ class SimulationEngine:
                 return False
         return True
 
+    def _relief_depot(self, edge: Edge) -> str:
+        """Where a relief train for an incident sets out from: the timetabled
+        terminal nearest the blocked section. The national network has one
+        configured depot (Nagpur), so a flood near Mumbai or in Kashmir got a
+        relief train from the middle of India that arrived hours after the
+        section had reopened. The demo networks, which have no real
+        coordinates, keep their configured depot."""
+        here = self._station_by_id.get(edge.from_id)
+        if here is None or not (here.lat or here.lng):
+            return self.emergency_depot_id
+        terminals = {end for t in self.trains if t.type != "emergency" and t.base_route
+                     for end in (t.base_route[0], t.base_route[-1])}
+        terminals -= {edge.from_id, edge.to_id}
+        terminals = [self._station_by_id[s] for s in terminals if s in self._station_by_id]
+        if not terminals:
+            return self.emergency_depot_id
+        return min(terminals, key=lambda s: _km(here.lat, here.lng, s.lat, s.lng)).id
+
+    def _typical_speed(self, kind: str) -> float:
+        """Median timetabled speed of one kind of train on this network.
+
+        Trains added while it runs (booked freight, relief trains) used the
+        demo networks' fixed speeds, 0.10 and 0.14 km a minute: on the national
+        network, where timetabled freight runs at about 0.7, a booked freight
+        train crawled at 6 km/h and a relief train took days to reach a flood."""
+        speeds = sorted(s["speed"] for s in (self.train_seed or [])
+                        if s.get("type") == kind and s.get("speed"))
+        if speeds:
+            return speeds[len(speeds) // 2]
+        return {"passenger": 0.16, "freight": 0.10}.get(kind, 0.14)
+
+    def _blocked_edges(self) -> List[Edge]:
+        """Sections closed by an active incident (usually none, or a few)."""
+        out = []
+        for d in self.disasters:
+            if d.get("active"):
+                e = self._edge_by_id.get(d.get("edge_id"))
+                if e is not None and e.blocked:
+                    out.append(e)
+        return out
+
+    def _safe_path(self, start: str, end: str, avoid_edge_ids=(), avoid_freight_only: bool = False,
+                   avoid_nodes=()) -> Optional[List[str]]:
+        """Shortest open path by track length: A* over the engine's adjacency.
+
+        network.find_alt_path() rebuilds the whole graph on every call, about
+        0.1 s on the national network, and incident handling needs one search
+        per affected train. This reads the prebuilt adjacency instead and
+        steers the search by straight-line distance to the destination, which
+        never exceeds the distance along the track."""
+        if start == end:
+            return [start]
+        if start not in self._adj_live or end not in self._adj_live:
+            return None
+        avoid_e = set(avoid_edge_ids)
+        avoid_n = set(avoid_nodes) - {start, end}
+        goal = self._station_by_id.get(end)
+        geo = bool(goal and (goal.lat or goal.lng))
+        stations = self._station_by_id
+
+        def h(node: str) -> float:
+            s = stations.get(node) if geo else None
+            return 0.98 * _km(s.lat, s.lng, goal.lat, goal.lng) if s else 0.0
+
+        best = {start: 0.0}
+        via: Dict[str, str] = {}
+        heap = [(h(start), 0.0, start)]
+        while heap:
+            _, cost, node = heapq.heappop(heap)
+            if cost > best.get(node, math.inf):
+                continue
+            if node == end:
+                path = [node]
+                while path[-1] != start:
+                    path.append(via[path[-1]])
+                return path[::-1]
+            for nxt, e in self._adj_live.get(node, ()):
+                if e.blocked or e.id in avoid_e or nxt in avoid_n or (avoid_freight_only and e.freight_only):
+                    continue
+                nc = cost + e.length
+                if nc < best.get(nxt, math.inf):
+                    best[nxt] = nc
+                    via[nxt] = node
+                    heapq.heappush(heap, (nc + h(nxt), nc, nxt))
+        return None
+
     # ---------------- logging ----------------
     def _log(self, text: str, level: str = "info"):
         self.events.append({"t": self.sim_time, "text": text, "level": level})
@@ -156,6 +254,9 @@ class SimulationEngine:
         self.platform_occupancy = {s.id: set() for s in self.stations}
         self.junction_locks = {}
         self._reroute_after = {}
+        self._safety_logged = set()
+        self._ahead_logged = set()
+        self._no_detour = set()
         self._freight_cycle = self._timetabled_freight()
         self.routing_stats = {"route_requests": len(self.trains), "safe_routes": len(self.trains), "failed_routes": 0, "routes_calculated": len(self.trains), "successful_reroutes": 0, "failed_reroutes": 0, "manual_routes": 0}
         self._log(f"[{self.server_name}] Simulation reset.", "info")
@@ -205,6 +306,9 @@ class SimulationEngine:
         clone._next_freight_seq = self._next_freight_seq
         clone.junction_locks = copy.deepcopy(self.junction_locks)
         clone._reroute_after = dict(self._reroute_after)
+        clone._safety_logged = set(self._safety_logged)
+        clone._ahead_logged = set(self._ahead_logged)
+        clone._no_detour = set(self._no_detour)
         clone._freight_cycle = dict(self._freight_cycle)
         clone.routing_stats = copy.deepcopy(self.routing_stats)
         return clone
@@ -262,6 +366,7 @@ class SimulationEngine:
         incident_type = incident_type if incident_type in {"flood", "track_failure"} else "flood"
         edge.blocked = True
         edge.incident_type = incident_type
+        self._no_detour.clear()
         self.disasters.append({
             "active": True,
             "clear_at": self.sim_time + duration_min,
@@ -274,16 +379,20 @@ class SimulationEngine:
         self._apply_blocked_edge_safety(edge)
         self._proactive_route_audit()
 
-        depot_id = self.emergency_depot_id
-        candidates = [
-            path for target in (edge.from_id, edge.to_id)
-            if (path := find_alt_path(self.edges, depot_id, target,
-                                      avoid_edge_id=edge.id, avoid_blocked=True))
-        ]
-        route = min(candidates, key=len) if candidates else [depot_id, edge.to_id]
+        depot_id = self._relief_depot(edge)
+        candidates = [path for target in (edge.from_id, edge.to_id) if (path := self._safe_path(depot_id, target))]
+        if not candidates:
+            if not silent:
+                self._log(f"No relief train can reach {self._edge_label(edge_id)} from "
+                          f"{self._station_name(depot_id)} while it is blocked.", "warning")
+            return {"ok": True, "edge_id": edge_id, "incident_type": incident_type, "relief_train": None}
+        route = min(candidates, key=len)
         relief_prefix = "E" if not self.server_code else f"E-{self.server_code.split('-')[0]}"
+        # Relief trains run a little below the network's usual passenger speed
+        # (0.14 against 0.16 on the demo networks).
         relief = Train(id=f"{relief_prefix}-{300 + self._next_freight_seq}", type="emergency",
-                       route=route, speed=0.14, dep_tick=self.tick_count)
+                       route=route, speed=round(0.875 * self._typical_speed("passenger"), 3),
+                       dep_tick=self.tick_count)
         relief.home_terminal = depot_id
         self._next_freight_seq += 1
         self.trains.append(relief)
@@ -318,6 +427,7 @@ class SimulationEngine:
                 return {"ok": False, "error": f"{edge_id} already has an active incident", "edge_id": edge_id}
             edge.blocked = True
             edge.incident_type = incident_type
+            self._no_detour.clear()
             self.disasters.append({"active": True, "clear_at": self.sim_time + max(1, duration_min),
                              "edge_id": edge_id, "incident_type": incident_type})
             label = "FLOOD" if incident_type == "flood" else "TRACK FAILURE"
@@ -329,60 +439,12 @@ class SimulationEngine:
             edge.blocked = False
             edge.incident_type = ""
             self.disasters = [d for d in self.disasters if d.get("edge_id") != edge_id]
+            self._ahead_logged = {k for k in self._ahead_logged if not k.endswith(f":{edge_id}")}
+            self._no_detour.clear()
             self._log(f"TRACK CLEAR — {self._edge_label(edge_id)} returned to service.", "info")
+            self._enforce_blocked_sections()  # trains stopped on it run on straight away
             return {"ok": True, "action": "clear", "edge_id": edge_id}
         return {"ok": False, "error": "Unknown track action"}
-
-    def _is_train_on_blocked_edge(self, tr):
-        """Authoritative physical-safety test for a train."""
-        frm, to = tr.current_leg()
-        if not frm or not to:
-            return None
-        for edge in self.edges:
-            if edge.blocked and edge.connects(frm, to) and tr.progress > 0.001:
-                return edge
-        return None
-
-    def _safety_gate(self, tr):
-        """Absolute movement gate. Return False when the train may not move."""
-        edge = self._is_train_on_blocked_edge(tr)
-        if edge is None:
-            return True
-
-        tr.safety_hold = True
-        tr.status = "waiting"
-        tr.waiting_reason = "safety_hold"
-        if tr.waiting_since_tick <= 0:
-            tr.waiting_since_tick = self.tick_count
-        # Safety holds are not operational delay.
-        return False
-
-    def _enforce_blocked_sections(self):
-        """Apply the absolute safety rule to every train before and after dispatch."""
-        if not hasattr(self, "_safety_logged"):
-            self._safety_logged = set()
-
-        for tr in self.trains:
-            blocked = self._is_train_on_blocked_edge(tr)
-            if blocked is not None:
-                tr.safety_hold = True
-                tr.status = "waiting"
-                tr.waiting_reason = "safety_hold"
-                if tr.waiting_since_tick <= 0:
-                    tr.waiting_since_tick = self.tick_count
-                key=f"{tr.id}:{blocked.id}"
-                if key not in self._safety_logged:
-                    self._safety_logged.add(key)
-                    self._log(
-                        f"SAFETY HOLD — {tr.service_id} frozen on "
-                        f"{self._edge_label(blocked.id)}. Movement authority = 0.",
-                        "critical",
-                    )
-            elif tr.safety_hold:
-                # Do not release a hold merely because the train's current leg
-                # changed; only the infrastructure clear operation may release it.
-                continue
-
 
     def _forward_alt_path(self, edges, start, destination, avoid_edge_id, already_visited, train_type="passenger"):
         """Find a detour that doesn't send the train backward through ground
@@ -399,35 +461,21 @@ class SimulationEngine:
         passenger service indefinitely because a working track exists but
         is off-limits by policy is worse than a one-off detour onto it.
         """
+        # `edges` is kept for the callers' sake; the search runs on the
+        # engine's own adjacency (see _safe_path).
         avoid_freight_only = train_type not in ("freight", "emergency")
-        forward = find_alt_path(
-            edges, start, destination,
-            avoid_edge_id=avoid_edge_id, avoid_blocked=True,
-            avoid_node_ids=already_visited, avoid_freight_only=avoid_freight_only,
-        )
+        avoid = (avoid_edge_id,)
+        forward = self._safe_path(start, destination, avoid, avoid_freight_only, already_visited)
         if forward:
             return forward
-        unrestricted = find_alt_path(
-            edges, start, destination,
-            avoid_edge_id=avoid_edge_id, avoid_blocked=True,
-            avoid_freight_only=avoid_freight_only,
-        )
+        unrestricted = self._safe_path(start, destination, avoid, avoid_freight_only)
         if unrestricted or not avoid_freight_only:
             return unrestricted
 
         # Passenger train, no passenger-legal detour anywhere -- try again
         # allowing the freight-only corridor as an emergency exception.
-        emergency = find_alt_path(
-            edges, start, destination,
-            avoid_edge_id=avoid_edge_id, avoid_blocked=True,
-            avoid_node_ids=already_visited, avoid_freight_only=False,
-        )
-        if not emergency:
-            emergency = find_alt_path(
-                edges, start, destination,
-                avoid_edge_id=avoid_edge_id, avoid_blocked=True,
-                avoid_freight_only=False,
-            )
+        emergency = (self._safe_path(start, destination, avoid, False, already_visited)
+                     or self._safe_path(start, destination, avoid, False))
         if emergency:
             self._log(
                 f"EMERGENCY DIVERSION — passenger route {start} → {destination}: "
@@ -439,61 +487,35 @@ class SimulationEngine:
 
     def _apply_blocked_edge_safety(self, edge):
         """Immediately enforce a blocked section in train state.
-        Trains waiting before the section are rerouted when possible.
-        Trains already inside the section are halted in place; they never
-        continue moving while the section is blocked.
+        A train already on the section, however little of it it has run,
+        stops exactly where it is until the section reopens: it neither
+        advances, reverses nor jumps back to the station behind it. Trains
+        waiting to enter the section are rerouted when possible.
         """
         for tr in self.trains:
-            if tr.status in {"available", "arrived", "held"}:
+            if tr.status in {"available", "arrived", "completed"}:
                 continue
             frm, to = tr.current_leg()
             if not frm or not to or not edge.connects(frm, to):
                 continue
 
-            # Train is already physically on the blocked section.
-            # This is a HARD SAFETY HOLD: it must neither advance nor reverse,
-            # and safety waiting is explicitly excluded from delay accrual.
-            if tr.progress > 0.001:
-                tr.status = "waiting"
-                tr.safety_hold = True
-                tr.waiting_reason = "safety_hold"
-                if tr.waiting_since_tick <= 0:
-                    tr.waiting_since_tick = self.tick_count
-                self._log(
-                    f"SAFETY STOP — {tr.service_id} halted in place on blocked "
-                    f"{self._edge_label(edge.id)}. No movement or delay accrual until clearance.",
-                    "critical",
-                )
+            if tr.progress > 0:
+                self._force_safety_hold(tr, edge)
+                continue
+            if tr.status == "held":
                 continue
 
-            # Train has not entered the blocked section: find an alternative
-            # route immediately rather than waiting for the 10-minute threshold.
+            # Waiting to enter the section: divert now if that beats waiting
+            # for it to reopen, otherwise wait at the station.
             if self.optimization_on and not tr.manual_route and not tr.manual_hold:
-                alt = self._forward_alt_path(
-                    self.edges, frm, tr.route[-1],
-                    avoid_edge_id=edge.id,
-                    already_visited=set(tr.route[:tr.route_idx]),
-                    train_type=tr.type,
-                )
-                if alt and len(alt) > 1:
-                    tr.route = tr.route[:tr.route_idx + 1] + alt[1:]
-                    tr.rerouted = True
+                outcome = self._divert_around(tr, edge, tr.route_idx, tr.route_idx)
+                if outcome == "diverted":
                     tr.waiting_since_tick = 0
                     tr.waiting_reason = ""
                     tr.status = "scheduled" if not tr.started else "waiting"
-                    self.routing_stats["route_requests"] += 1
-                    self.routing_stats["routes_calculated"] += 1
-                    self.routing_stats["safe_routes"] += 1
-                    self.routing_stats["successful_reroutes"] += 1
-                    self._log(
-                        f"AUTO REROUTE — {tr.service_id} diverted before "
-                        f"{self._edge_label(edge.id)}: {self._route_text(tr.route)}.",
-                        "reroute",
-                    )
-                else:
-                    tr.status = "waiting"
-                    tr.waiting_reason = "blocked"
-                    tr.waiting_since_tick = self.tick_count
+                    continue
+                self._no_detour.add((tr.id, tr.service_id, edge.id))
+                if outcome == "no_path":
                     self.routing_stats["route_requests"] += 1
                     self.routing_stats["routes_calculated"] += 1
                     self.routing_stats["failed_routes"] += 1
@@ -503,36 +525,10 @@ class SimulationEngine:
                         f"blocked {self._edge_label(edge.id)}.",
                         "critical",
                     )
-
-    def _reroute_affected_trains(self, edge):
-        """Immediately re-route trains that have not entered the blocked section."""
-        for tr in self.trains:
-            if tr.status in {"available", "arrived"} or tr.manual_hold or tr.progress > 0.01:
-                continue
-            frm, to = tr.current_leg()
-            if not frm or not to or not edge.connects(frm, to):
-                continue
-            if not self.optimization_on:
-                continue
-            alt = self._forward_alt_path(
-                self.edges, frm, tr.route[-1], avoid_edge_id=edge.id,
-                already_visited=set(tr.route[:tr.route_idx]),
-                train_type=tr.type,
-            )
-            if alt and len(alt) > 1:
-                tr.route = tr.route[:tr.route_idx + 1] + alt[1:]
-                tr.rerouted = True
-                self.routing_stats["route_requests"] += 1
-                self.routing_stats["routes_calculated"] += 1
-                self.routing_stats["safe_routes"] += 1
-                self.routing_stats["successful_reroutes"] += 1
-                self._log(f"AUTO REROUTE — {tr.service_id} diverted around {self._edge_label(edge.id)}: {self._route_text(tr.route)}.", "reroute")
-            else:
-                self.routing_stats["route_requests"] += 1
-                self.routing_stats["routes_calculated"] += 1
-                self.routing_stats["failed_routes"] += 1
-                self.routing_stats["failed_reroutes"] += 1
-                self._log(f"ROUTE FAILURE — {tr.service_id} has no safe path around {self._edge_label(edge.id)}.", "critical")
+                tr.status = "waiting"
+                tr.waiting_reason = "blocked_ahead"
+                if tr.waiting_since_tick <= 0:
+                    tr.waiting_since_tick = self.tick_count
 
     def add_freight_order(self, origin: str, destination: str, cargo: str, quantity: float):
         """Spawns freight train(s) fulfilling a business shipment request.
@@ -546,9 +542,9 @@ class SimulationEngine:
         rejected. Returns a single train_id (str) for an unsplit order, or
         a list of train_ids when it had to be split.
         """
-        path = find_alt_path(self.edges, origin, destination, avoid_edge_id="__none__", avoid_blocked=True)
+        path = self._safe_path(origin, destination)
         if not path:
-            raise ValueError(f"No safe route from {origin} to {destination}")
+            raise ValueError(f"No safe route from {self._station_name(origin)} to {self._station_name(destination)}")
 
         route_edges = [self._find_edge(a, b) for a, b in zip(path, path[1:])]
         per_slot_ratings = [e.max_load / max(1, e.capacity) for e in route_edges if e and e.max_load > 0]
@@ -586,10 +582,7 @@ class SimulationEngine:
                     # in departure time) when no alternate physical path exists.
                     if chunks_on_current_path < current_path_capacity:
                         continue
-                    alt = find_path_avoiding_edges(
-                        self.edges, origin, destination,
-                        avoid_edge_ids=used_edge_ids, avoid_blocked=True,
-                    )
+                    alt = self._safe_path(origin, destination, used_edge_ids)
                     if alt and len(alt) > 1:
                         alt_edges = [self._find_edge(a, b) for a, b in zip(alt, alt[1:])]
                         alt_ratings = [e.max_load / max(1, e.capacity) for e in alt_edges if e and e.max_load > 0]
@@ -641,8 +634,8 @@ class SimulationEngine:
         else:
             train_id = f"F-{300 + self._next_freight_seq}"
             self._next_freight_seq += 1
-            train = Train(id=train_id, type="freight", route=path, speed=0.10, dep_tick=dep_tick,
-                          cargo=cargo, quantity=quantity)
+            train = Train(id=train_id, type="freight", route=path, speed=self._typical_speed("freight"),
+                          dep_tick=dep_tick, cargo=cargo, quantity=quantity)
             train.home_terminal = path[0]
             self.trains.append(train)
         self.routing_stats["routes_calculated"] += 1
@@ -651,36 +644,40 @@ class SimulationEngine:
         return train_id
 
     def change_train_route(self, train_id: str, destination: str, via: Optional[List[str]] = None) -> Dict:
-        """Manual dispatcher route authority. Route changes are only accepted at a station,
-        never while a train is physically mid-section. The requested path is validated against
-        the current fictional network and blocked tracks are rejected."""
+        """Manual dispatcher route authority. A train standing at a station takes the
+        new route from there; a train between stations runs on to the station ahead
+        and takes it from there, so it never jumps or reverses. The requested path is
+        validated against the network and blocked sections are avoided."""
         tr = next((t for t in self.trains if t.id == train_id), None)
         if tr is None:
             return {"ok": False, "error": "Train not found"}
-        if destination not in {st.id for st in self.stations}:
+        if destination not in self._station_by_id:
             return {"ok": False, "error": "Unknown destination"}
-        if tr.progress > 0.01:
-            return {"ok": False, "error": "Train is mid-section; route changes are accepted at the next station"}
-        current = tr.route[tr.route_idx]
-        via = via or []
-        waypoints = [current] + [v for v in via if v != current] + [destination]
-        # Validate every waypoint and choose shortest safe paths between them.
-        full = [waypoints[0]]
-        for a,b in zip(waypoints, waypoints[1:]):
-            if a not in {st.id for st in self.stations} or b not in {st.id for st in self.stations}:
+        mid_section = tr.progress > 0 and tr.current_leg()[1] is not None
+        anchor = tr.route_idx + 1 if mid_section else tr.route_idx
+        current = tr.route[anchor]
+        waypoints = [current]
+        for stop in [*(via or []), destination]:
+            if stop not in self._station_by_id:
                 return {"ok": False, "error": "Invalid waypoint"}
-            segment = find_alt_path(self.edges, a, b, avoid_edge_id="__none__", avoid_blocked=True,
-                                    avoid_freight_only=(tr.type not in ("freight", "emergency")))
+            if stop != waypoints[-1]:
+                waypoints.append(stop)
+        # Shortest safe path between each pair of waypoints.
+        full = [current]
+        for a, b in zip(waypoints, waypoints[1:]):
+            segment = self._safe_path(a, b, avoid_freight_only=(tr.type not in ("freight", "emergency")))
             if not segment:
-                return {"ok": False, "error": f"No safe route from {a} to {b}"}
+                return {"ok": False, "error": f"No safe route from {self._station_name(a)} to {self._station_name(b)}"}
             full.extend(segment[1:])
-        tr.route = full
-        tr.base_route = list(full)
-        tr.route_idx = 0
-        tr.progress = 0.0
+        # Keep the ground already covered (and the section in progress) so
+        # route_idx and progress still describe where the train is.
+        tr.route = tr.route[:anchor] + full
+        tr.base_route = list(tr.route)
         tr.rerouted = False
         tr.manual_route = True
-        tr.status = "held" if tr.manual_hold else ("waiting" if tr.started else "scheduled")
+        if not mid_section:
+            tr.progress = 0.0
+            tr.status = "held" if tr.manual_hold else ("waiting" if tr.started else "scheduled")
         self.routing_stats["route_requests"] += 1
         self.routing_stats["routes_calculated"] += 1
         self.routing_stats["safe_routes"] += 1
@@ -920,16 +917,29 @@ class SimulationEngine:
 
     # ---------------- dispatcher controls ----------------
     def set_manual_hold(self, train_id: str, hold: bool) -> bool:
+        """Dispatcher hold. A train at a station is held there. A train between
+        stations runs on to the station ahead and is held there, the way a
+        controller holds a train at the next signal; it never stops mid-section
+        or jumps back to the station behind it."""
         tr = next((t for t in self.trains if t.id == train_id), None)
         if tr is None:
             return False
         tr.manual_hold = hold
+        if tr.status in ("available", "completed"):
+            return True  # not running a working; the hold applies to its next one
         if hold:
-            tr.status = "held"
-            self._log(f"DISPATCHER HOLD — {tr.id} held from movement.", "critical")
+            if tr.progress > 0 and tr.current_leg()[1]:
+                self._log(f"DISPATCHER HOLD — {tr.service_id} will be held at "
+                          f"{self._station_name(tr.route[tr.route_idx + 1])}.", "critical")
+            else:
+                tr.status = "held"
+                self._log(f"DISPATCHER HOLD — {tr.service_id} held at "
+                          f"{self._station_name(tr.route[tr.route_idx])}.", "critical")
         elif tr.status == "held":
             tr.status = "waiting" if tr.started else "scheduled"
-            self._log(f"DISPATCHER RELEASE — {tr.id} cleared to proceed.", "info")
+            self._log(f"DISPATCHER RELEASE — {tr.service_id} cleared to proceed.", "info")
+        else:
+            self._log(f"DISPATCHER RELEASE — {tr.service_id} will run on without a hold.", "info")
         return True
 
     def _junction_available(self, station_id: str) -> bool:
@@ -1050,6 +1060,10 @@ class SimulationEngine:
         tr.auto_routing_attempts += 1
         if result:
             new_route = result["route"]
+            # A longer way round means a later arrival: count the extra
+            # running time as delay, as for detours round closed sections.
+            extra_km = self._route_km(new_route) - self._route_km(tr.route[tr.route_idx:])
+            tr.delay += max(0.0, extra_km / max(tr.speed, 0.01))
             tr.route = new_route
             tr.route_idx = 0
             tr.progress = 0.0
@@ -1079,89 +1093,98 @@ class SimulationEngine:
             )
         return False
 
-    def _proactive_route_audit(self):
-        """Proactively protect trains from already-known blocked sections.
+    # ---------------- detours round closed sections ----------------
+    def _route_km(self, stations) -> float:
+        """Track distance along a list of stations."""
+        km = 0.0
+        for a, b in zip(stations, stations[1:]):
+            e = self._find_edge(a, b)
+            if e is not None:
+                km += e.length
+        return km
 
-        If a train's remaining route contains a flooded/failed/blocked edge,
-        reroute it before it reaches that edge. Distance is secondary to
-        safety: any route containing a blocked section is invalid.
-        """
+    def _minutes_to(self, tr: Train, idx: int) -> float:
+        """Rough running time from where a train is to route[idx]: the track
+        distance at its speed plus its booked stop at each station between."""
+        km = self._route_km(tr.route[tr.route_idx:idx + 1])
+        if tr.progress > 0 and tr.route_idx + 1 < len(tr.route):
+            e = self._find_edge(tr.route[tr.route_idx], tr.route[tr.route_idx + 1])
+            km -= e.length * tr.progress if e else 0.0
+        dwell = MIN_DWELL_TICKS.get(tr.type, DEFAULT_DWELL_TICKS) * self.delta_min_per_tick * self.speed_mult
+        return max(0.0, km) / max(tr.speed, 0.01) + max(0, idx - tr.route_idx - 1) * dwell
+
+    def _minutes_until_reopen(self, edge: Edge) -> float:
+        ends = [d["clear_at"] for d in self.disasters if d.get("active") and d.get("edge_id") == edge.id]
+        return max(0.0, max(ends) - self.sim_time) if ends else 0.0
+
+    def _divert_around(self, tr: Train, edge: Edge, edge_idx: int, splice_idx: int) -> str:
+        """Take a detour round the closed section at route[edge_idx], from
+        route[splice_idx], if it pays.
+
+        Returns "diverted" when the train now runs a route that avoids the
+        section; "wait" when carrying on and waiting for the section to reopen
+        loses less time than the detour, which includes a train that will only
+        get there after it has reopened; "no_path" when there is no way round.
+        The detour's extra running time counts as delay, since the train will
+        arrive that much later.
+
+        Before this, every train with a closed section anywhere on its route
+        was diverted at once: a train still in Kerala took a long detour round
+        a 42-minute flood in Gujarat that would have reopened hours before it
+        got there, and detours cost nothing in the delay figures or in the
+        closure forecast."""
+        start, destination = tr.route[splice_idx], tr.route[-1]
+        if start == destination:
+            return "no_path"
+        alt = self._forward_alt_path(self.edges, start, destination, avoid_edge_id=edge.id,
+                                     already_visited=set(tr.route[:splice_idx]), train_type=tr.type)
+        if not alt or len(alt) < 2:
+            return "no_path"
+        extra = max(0.0, (self._route_km(alt) - self._route_km(tr.route[splice_idx:])) / max(tr.speed, 0.01))
+        wait = self._minutes_until_reopen(edge) - self._minutes_to(tr, edge_idx)
+        if wait <= 0 or extra >= wait:
+            return "wait"
+        # Keep the ground already covered, and the section in progress, so
+        # route_idx and progress still describe where the train is.
+        tr.route = tr.route[:splice_idx] + alt
+        tr.rerouted = True
+        tr.delay += extra
+        self.routing_stats["route_requests"] += 1
+        self.routing_stats["routes_calculated"] += 1
+        self.routing_stats["safe_routes"] += 1
+        self.routing_stats["successful_reroutes"] += 1
+        self._log(
+            f"AUTO REROUTE — {tr.service_id} diverted round blocked {self._edge_label(edge.id)}, "
+            f"{extra:.0f} min longer instead of about {wait:.0f} min waiting: {self._route_text(tr.route)}.",
+            "reroute",
+        )
+        return "diverted"
+
+    def _proactive_route_audit(self):
+        """When a section closes, decide for every train that has it further
+        along its route whether to divert now or carry on (_divert_around)."""
         if not self.optimization_on:
             return
-
         for tr in self.trains:
-            if tr.status in {"available", "arrived"} or tr.manual_hold or tr.safety_hold:
+            if (tr.status in {"available", "arrived", "completed"} or tr.manual_hold
+                    or tr.manual_route or tr.safety_hold):
                 continue
-
-            # Manual route authority is respected, but a route that enters a
-            # known blocked section cannot be allowed to proceed.
-            remaining = tr.route[tr.route_idx:] if tr.route else []
-            if len(remaining) < 2:
+            found = self._first_blocked_ahead(tr)
+            if found is None:
                 continue
-
-            blocked_ahead = None
-            for a, b in zip(remaining, remaining[1:]):
-                edge = self._find_edge(a, b)
-                if edge and edge.blocked:
-                    blocked_ahead = edge
-                    break
-
-            if blocked_ahead is None:
-                continue
-
-            # A train already mid-way across its current leg (progress > 0)
-            # has physically left tr.route[tr.route_idx] behind and cannot be
-            # reversed onto it. Since blocked_ahead is by definition further
-            # along than the current leg (that leg would have tripped the
-            # hard safety-hold checks first), the train may safely continue
-            # to the station it is already travelling toward and only needs
-            # a new plan from there onward.
+            idx, edge = found
+            if idx == tr.route_idx:
+                continue  # on it or at its entrance: handled by the safety checks
+            # A train part-way along its current section runs on to the
+            # station ahead and takes any detour from there.
             splice_idx = tr.route_idx + 1 if tr.progress > 0 else tr.route_idx
-            current = tr.route[splice_idx]
-            destination = tr.route[-1]
-            if not current or not destination or current == destination:
-                continue
-
-            # Find an alternative that excludes every currently blocked edge.
-            alt = self._forward_alt_path(
-                self.edges, current, destination,
-                avoid_edge_id=blocked_ahead.id,
-                already_visited=set(tr.route[:splice_idx]),
-                train_type=tr.type,
-            )
-
-            if alt and len(alt) > 1 and alt != tr.route[splice_idx:]:
-                # Keep everything already traveled (including the leg in
-                # progress) intact; only replace the plan beyond it.
-                # route_idx / progress are deliberately left untouched so the
-                # train's physical position never jumps.
-                tr.route = tr.route[:splice_idx] + alt
-                tr.rerouted = True
+            if self._divert_around(tr, edge, idx, splice_idx) == "diverted":
                 tr.waiting_since_tick = 0
                 tr.waiting_reason = ""
-                tr.status = "scheduled" if not tr.started else "running"
-                self.routing_stats["route_requests"] += 1
-                self.routing_stats["routes_calculated"] += 1
-                self.routing_stats["safe_routes"] += 1
-                self.routing_stats["successful_reroutes"] += 1
-                self._log(
-                    f"PROACTIVE REROUTE — {tr.service_id}: known blocked "
-                    f"{self._edge_label(blocked_ahead.id)} ahead. Safe route selected: "
-                    f"{self._route_text(tr.route)}.",
-                    "reroute",
-                )
+                if tr.progress <= 0:
+                    tr.status = "scheduled" if not tr.started else "waiting"
             else:
-                # No safe alternative yet, but the block is further down the
-                # route than the train's current leg -- it is not in danger
-                # right now, so leave it running. _proactive_dispatch_check
-                # holds it at the last safe platform once it actually
-                # reaches the blocked leg. (See the matching note there for
-                # why this must not freeze the train immediately.)
-                self._log(
-                    f"NOTICE — {tr.service_id}: blocked {blocked_ahead.id} is "
-                    f"ahead with no detour yet. Continuing toward last safe platform.",
-                    "warning",
-                )
+                self._no_detour.add((tr.id, tr.service_id, edge.id))
 
     # ---------------- core tick ----------------
     def _blocked_edge_for_train(self, tr):
@@ -1174,34 +1197,64 @@ class SimulationEngine:
             return edge
         return None
 
-    def _blocked_edge_ahead(self, tr):
-        """Return the first blocked edge still present in the train's route."""
+    def _first_blocked_ahead(self, tr):
+        """(index, edge) of the first blocked section still on the train's
+        route, or None.
+
+        Looks each blocked section up in the route (list.index runs in C)
+        rather than walking every train's whole route pair by pair on every
+        tick, which cost about 50 ms a tick on the national network."""
         if not tr.route:
             return None
-        remaining = tr.route[tr.route_idx:]
-        for a, b in zip(remaining, remaining[1:]):
-            edge = self._find_edge(a, b)
-            if edge is not None and edge.blocked:
-                return edge
-        return None
+        blocked = self._blocked_edges()
+        if not blocked:
+            return None
+        route, n = tr.route, len(tr.route)
+        first = None
+        for e in blocked:
+            for a, b in ((e.from_id, e.to_id), (e.to_id, e.from_id)):
+                i = tr.route_idx
+                while True:
+                    try:
+                        i = route.index(a, i, n - 1)
+                    except ValueError:
+                        break
+                    if route[i + 1] == b:
+                        if first is None or i < first[0]:
+                            first = (i, e)
+                        break
+                    i += 1
+        return first
 
     def _force_safety_hold(self, tr, edge):
-        """Absolute physical safety state. No movement, reverse, reroute or delay."""
+        """Stop a train exactly where it is on a blocked section: no movement,
+        no reversing and no reroute until the section reopens."""
         tr.status = "waiting"
         tr.safety_hold = True
         tr.waiting_reason = "safety_hold"
         if tr.waiting_since_tick <= 0:
             tr.waiting_since_tick = self.tick_count
-        if not hasattr(self, "_safety_logged"):
-            self._safety_logged = set()
         key = f"{tr.id}:{edge.id}"
         if key not in self._safety_logged:
             self._safety_logged.add(key)
             self._log(
-                f"SAFETY HOLD — {tr.service_id} stopped at its exact position "
-                f"on blocked {self._edge_label(edge.id)}. Movement authority = 0.",
+                f"SAFETY HOLD — {tr.service_id} stopped where it is on blocked "
+                f"{self._edge_label(edge.id)} until the section reopens.",
                 "critical",
             )
+
+    def _release_safety_hold(self, tr):
+        """The section under a stopped train has reopened: let it run on."""
+        tr.safety_hold = False
+        tr.waiting_since_tick = 0
+        tr.waiting_reason = ""
+        if tr.progress > 0:
+            tr.status = "running"  # a dispatcher hold, if any, takes effect at the next station
+        elif tr.manual_hold:
+            tr.status = "held"
+        else:
+            tr.status = "waiting" if tr.started else "scheduled"
+        self._safety_logged = {k for k in self._safety_logged if not k.startswith(f"{tr.id}:")}
 
     def _proactive_dispatch_check(self, tr):
         """Decide what must happen before a train is allowed to move.
@@ -1216,43 +1269,22 @@ class SimulationEngine:
 
         current_block = self._blocked_edge_for_train(tr)
         if current_block is not None:
-            if tr.progress > 0.001:
+            if tr.progress > 0:
                 self._force_safety_hold(tr, current_block)
                 return False
 
-            # At the entrance of a blocked section: never enter it.
-            if self.optimization_on and not tr.manual_route and not tr.manual_hold:
-                destination = tr.route[-1] if tr.route else None
-                frm, _ = tr.current_leg()
-                alt = self._forward_alt_path(
-                    self.edges, frm, destination,
-                    avoid_edge_id=current_block.id,
-                    already_visited=set(tr.route[:tr.route_idx]),
-                    train_type=tr.type,
-                ) if frm and destination else None
-
-                if alt and len(alt) > 1:
-                    tr.route = tr.route[:tr.route_idx] + alt
-                    # route_idx stays put: alt[0] == frm == tr.route[route_idx],
-                    # unchanged, so the index is still correct. progress is 0
-                    # here anyway (we're at the entrance of the blocked leg).
-                    tr.progress = 0.0
-                    tr.rerouted = True
+            # At the entrance of a blocked section: never enter it. Divert if
+            # that beats waiting for it to reopen. A decision stands until a
+            # section closes or reopens, which empties _no_detour.
+            key = (tr.id, tr.service_id, current_block.id)
+            if self.optimization_on and not tr.manual_route and not tr.manual_hold and key not in self._no_detour:
+                if self._divert_around(tr, current_block, tr.route_idx, tr.route_idx) == "diverted":
                     tr.safety_hold = False
                     tr.waiting_reason = ""
                     tr.waiting_since_tick = 0
                     tr.status = "scheduled" if not tr.started else "waiting"
-                    self.routing_stats["route_requests"] += 1
-                    self.routing_stats["routes_calculated"] += 1
-                    self.routing_stats["safe_routes"] += 1
-                    self.routing_stats["successful_reroutes"] += 1
-                    self._log(
-                        f"PROACTIVE REROUTE — {tr.service_id}: blocked "
-                        f"{self._edge_label(current_block.id)} detected at departure. Safe route: "
-                        f"{self._route_text(tr.route)}.",
-                        "reroute",
-                    )
                     return False
+                self._no_detour.add(key)
 
             tr.status = "waiting"
             tr.waiting_reason = "blocked_ahead"
@@ -1260,77 +1292,37 @@ class SimulationEngine:
                 tr.waiting_since_tick = self.tick_count
             return False
 
-        # If any known blocked section is farther ahead, reroute BEFORE the train
-        # reaches it. This is unconditional for automatic routing; a longer safe
-        # path is preferred over any path containing a blocked edge.
-        ahead = self._blocked_edge_ahead(tr)
-        if ahead is not None:
-            if self.optimization_on and not tr.manual_route and not tr.manual_hold:
-                destination = tr.route[-1]
-                # Same rule as _proactive_route_audit: a train mid-way across
-                # its current leg (progress > 0) has already left
-                # tr.route[tr.route_idx] behind and cannot be snapped back to
-                # it. `ahead` is guaranteed to be beyond the current leg (the
-                # current-edge case is handled by current_block above), so
-                # the train may safely keep moving to the station it's
-                # already heading toward; only the plan past that changes.
+        # A blocked section further along the route: divert before reaching it
+        # if that beats waiting for it to reopen (_divert_around).
+        found = self._first_blocked_ahead(tr)
+        if found is not None:
+            idx, ahead = found
+            key = (tr.id, tr.service_id, ahead.id)
+            if self.optimization_on and not tr.manual_route and not tr.manual_hold and key not in self._no_detour:
+                # A train part-way along its current section runs on to the
+                # station ahead and takes any detour from there.
                 splice_idx = tr.route_idx + 1 if tr.progress > 0 else tr.route_idx
-                current = tr.route[splice_idx]
-                if current == destination:
-                    alt = None
-                else:
-                    alt = self._forward_alt_path(
-                        self.edges, current, destination,
-                        avoid_edge_id=ahead.id,
-                        already_visited=set(tr.route[:splice_idx]),
-                        train_type=tr.type,
-                    )
-                if alt and len(alt) > 1 and alt != tr.route[splice_idx:]:
-                    # Preserve the already-traveled prefix (and the leg in
-                    # progress) untouched; route_idx / progress are NOT
-                    # reset, so the train's physical position never jumps
-                    # backward.
-                    tr.route = tr.route[:splice_idx] + alt
-                    tr.rerouted = True
+                if self._divert_around(tr, ahead, idx, splice_idx) == "diverted":
                     tr.safety_hold = False
                     tr.waiting_reason = ""
                     tr.waiting_since_tick = 0
                     if tr.progress <= 0:
-                        # Train hasn't left this station yet -- same
-                        # scheduling semantics as before.
                         tr.status = "scheduled" if not tr.started else "waiting"
-                    # else: leave status alone; the train is mid-leg and
-                    # step() will correctly keep advancing it as "running".
-                    self.routing_stats["route_requests"] += 1
-                    self.routing_stats["routes_calculated"] += 1
-                    self.routing_stats["safe_routes"] += 1
-                    self.routing_stats["successful_reroutes"] += 1
-                    self._log(
-                        f"PROACTIVE REROUTE — {tr.service_id}: {self._edge_label(ahead.id)} is "
-                        f"blocked ahead. Safe route: {self._route_text(tr.route)}.",
-                        "reroute",
-                    )
                     return False
+                self._no_detour.add(key)
 
-            # No safe alternative exists yet, but the block is still further
-            # down the route than the leg the train is currently on -- it is
-            # not in any danger right now. Let it keep running normally; it
-            # will be caught by the `current_block` check above (and held at
-            # the last safe platform) once it actually reaches the blocked
-            # leg. Freezing it here, potentially stations away, is what
-            # produced the "whole network stops the instant a flood hits"
-            # symptom -- most passenger routes on a single-trunk map cross
-            # the incident somewhere, so all of them would seize up at once
-            # regardless of how far they were from it.
-            if not hasattr(self, "_ahead_logged"):
-                self._ahead_logged = set()
-            key = f"{tr.id}:{ahead.id}"
-            if key not in self._ahead_logged:
-                self._ahead_logged.add(key)
+            # Carrying on: the section is not in the train's way yet. It
+            # keeps running and, if the section is still closed when it gets
+            # there, waits at the station before it (the current_block case
+            # above). Stopping it here, perhaps hundreds of km away, is what
+            # once made the whole network seize up the moment a flood hit.
+            note = f"{tr.id}:{ahead.id}"
+            if note not in self._ahead_logged:
+                self._ahead_logged.add(note)
                 self._log(
-                    f"NOTICE — {tr.service_id}: {ahead.id} is blocked further "
-                    f"along its route with no detour available yet. Continuing "
-                    f"toward it; will hold at the last safe platform.",
+                    f"NOTICE — {tr.service_id}: {self._edge_label(ahead.id)} is blocked further "
+                    f"along its route and no detour saves time; it carries on and will wait "
+                    f"there if the section is still closed.",
                     "warning",
                 )
             return True
@@ -1342,11 +1334,15 @@ class SimulationEngine:
         return True
 
     def _enforce_blocked_sections(self):
-        """Final physical safety sweep: every train on every blocked edge is frozen."""
+        """Physical safety sweep: every train on a blocked section stops where
+        it is, and is released as soon as that section reopens, whether its
+        incident ran out or a dispatcher reopened it."""
         for tr in self.trains:
             edge = self._blocked_edge_for_train(tr)
-            if edge is not None and tr.progress > 0.001:
+            if edge is not None and tr.progress > 0:
                 self._force_safety_hold(tr, edge)
+            elif tr.safety_hold:
+                self._release_safety_hold(tr)
 
     def step(self):
         """Advance one simulation tick."""
@@ -1375,7 +1371,13 @@ class SimulationEngine:
                 else:
                     continue
 
-            if tr.status in ("available", "held", "completed"):
+            if tr.status == "held":
+                # Time a dispatcher holds a train on its way is time it loses;
+                # held before departure, only once it is due to leave.
+                if tr.current_leg()[1] and (tr.started or self.tick_count >= tr.dep_tick):
+                    tr.delay += delta
+                continue
+            if tr.status in ("available", "completed"):
                 continue
 
             if not tr.started:
@@ -1386,8 +1388,16 @@ class SimulationEngine:
                 else:
                     continue
 
+            if tr.safety_hold:
+                # Stopped where it is by an incident on its section; the time
+                # is lost like any other wait.
+                tr.delay += delta
+                continue
+
             # THIS is the only entry to movement authority.
             if not self._proactive_dispatch_check(tr):
+                if tr.status == "waiting" and tr.waiting_reason == "blocked_ahead":
+                    tr.delay += delta
                 continue
 
             frm, to = tr.current_leg()
@@ -1605,6 +1615,7 @@ class SimulationEngine:
             return
         remaining = [d for d in self.disasters if d not in due]
         self.disasters = remaining
+        self._no_detour.clear()
         still_blocked_edge_ids = {d["edge_id"] for d in remaining}
 
         for d in due:
@@ -1616,13 +1627,9 @@ class SimulationEngine:
             if edge and not still_covered:
                 edge.blocked = False
                 edge.incident_type = ""
-                for tr in self.trains:
-                    frm, to = tr.current_leg()
-                    if tr.safety_hold and frm and to and edge.connects(frm, to):
-                        tr.safety_hold = False
-                        tr.status = "running" if tr.progress > 0.001 else ("scheduled" if not tr.started else "waiting")
-                        tr.waiting_since_tick = 0
-                        tr.waiting_reason = ""
+                # Trains stopped on it are released by _enforce_blocked_sections(),
+                # which step() runs straight after this.
+                self._ahead_logged = {k for k in self._ahead_logged if not k.endswith(f":{edge_id}")}
                 self._log(f"Track {label} cleared. Direct service restored.", "info")
             elif edge:
                 # Another still-active incident record covers this same edge;
@@ -1632,9 +1639,6 @@ class SimulationEngine:
                 if other:
                     edge.incident_type = other.get("incident_type", edge.incident_type)
                 self._log(f"One incident on {label} cleared; another incident on this track remains active.", "warning")
-
-        if hasattr(self, "_safety_logged"):
-            self._safety_logged.clear()
 
     # ---------------- platform helpers ----------------
     def _dwell_ticks(self, train_type: str) -> int:

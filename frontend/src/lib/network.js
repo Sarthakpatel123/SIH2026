@@ -159,15 +159,22 @@ function pointAlong(line, cum, frac) {
   return [line[k - 1][0] + (line[k][0] - line[k - 1][0]) * t, line[k - 1][1] + (line[k][1] - line[k - 1][1]) * t];
 }
 
-/** Where a train is right now, following the real track geometry. */
+/** True while a train is out on a section rather than standing at a station,
+ *  whether it is moving or stopped there (by a flood, say). */
+export function onSection(train) {
+  const route = train.route || [];
+  return (train.progress || 0) > 0 && (train.route_idx || 0) + 1 < route.length;
+}
+
+/** Where a train is right now, following the real track geometry. A train
+ *  stopped part-way along a section is drawn where it stopped. */
 export function trainCoords(train, topo) {
   const route = train.route || [];
   const idx = train.route_idx || 0;
   const a = route[idx];
   const b = route[idx + 1];
   const pa = topo.coords.get(a);
-  const moving = train.status === "running" && (train.progress || 0) > 0;
-  if (!b || !moving || !pa) return pa || null;
+  if (!onSection(train) || !pa) return pa || null;
   const e = topo.edgeBetween(a, b);
   if (!e) return pa;
   const i = topo.edgeIndex.get(e.id);
@@ -225,19 +232,22 @@ export function fmtDuration(minutes) {
   return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
 }
 
-const WAIT_REASON = {
-  platform: "for a free platform",
-  congestion: "for the section ahead to clear",
-  blocked: "at a blocked section",
-  interlocking: "for the junction to clear",
-  route: "for a safe route",
+const WAITING = {
+  platform: "Waiting for a free platform",
+  congestion: "Waiting for the section ahead to clear",
+  blocked: "Waiting at a blocked section",
+  blocked_ahead: "Waiting for the blocked section ahead to reopen",
+  safety_hold: "Stopped on a blocked section until it reopens",
+  interlocking: "Waiting for the junction to clear",
+  route: "Waiting for the junction to clear",
+  invalid_route: "Waiting for a route",
 };
 
 export function trainStatusText(t) {
   switch (t.status) {
     case "scheduled": return "Not yet departed";
-    case "running": return "Running";
-    case "waiting": return `Waiting ${WAIT_REASON[t.waiting_reason] || ""}`.trim();
+    case "running": return t.manual_hold ? "Running; to be held at the next station" : "Running";
+    case "waiting": return WAITING[t.waiting_reason] || "Waiting";
     case "dwelling": return "Stopped at a station";
     case "arrived": return "Arrived";
     case "returning": return "Returning to base";

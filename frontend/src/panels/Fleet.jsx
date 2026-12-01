@@ -1,11 +1,11 @@
-import { fmtDuration, stationName, trainStatusText } from "../lib/network";
+import { fmtDuration, onSection, stationName, trainStatusText } from "../lib/network";
 
 const ORDER = { emergency: 0, passenger: 1, freight: 2 };
 
 export function trainWhere(t, topo) {
   const a = t.route?.[t.route_idx];
   const b = t.route?.[t.route_idx + 1];
-  if (t.status === "running" && b) return `${stationName(topo, a)} to ${stationName(topo, b)}`;
+  if (onSection(t)) return `${stationName(topo, a)} to ${stationName(topo, b)}`;
   return `At ${stationName(topo, a)}`;
 }
 

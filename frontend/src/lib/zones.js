@@ -15,12 +15,13 @@ function active(t) {
   return t.status !== "completed" && t.status !== "available";
 }
 
-/** A train is in an area while it stands at one of its stations, or runs towards one. */
+/** A train is in an area while it stands at one of its stations, or is out on
+ *  a section towards one (moving or stopped). */
 export function isInArea(t, topo, area) {
   const route = t.route || [];
   const i = t.route_idx || 0;
   if (stationArea(topo, route[i], area.type) === area.id) return true;
-  return t.status === "running" && stationArea(topo, route[i + 1], area.type) === area.id;
+  return (t.progress || 0) > 0 && stationArea(topo, route[i + 1], area.type) === area.id;
 }
 
 const ORDER = { emergency: 0, passenger: 1, freight: 2 };

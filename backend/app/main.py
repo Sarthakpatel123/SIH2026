@@ -12,7 +12,7 @@ from websockets.exceptions import ConnectionClosed
 
 from .simulation import SimulationEngine
 from .network import fmt_clock
-from .optimizer import what_if_compare
+from .optimizer import what_if_compare, what_if_forks
 from .network_catalog import SERVERS_REGISTRY, DEFAULT_SERVER_ID, GEO_SERVER_IDS, list_servers_info
 from .network_india_full import INDIA_FULL_REGIONS, TIMETABLE_ZONES
 from .zones import zone_summaries
@@ -552,11 +552,13 @@ async def freight_order(req: FreightOrderRequest):
 
 @app.post("/api/whatif")
 async def whatif(req: WhatIfRequest):
-    """Runs the CP-SAT-backed what-if comparison on the active server."""
+    """Runs the what-if comparison on the active server. The live state is
+    copied here, between ticks; the forecast then runs in a worker thread so
+    the live simulation and every client's feed keep going meanwhile."""
     engine = get_active_engine()
     edge_id = req.edge_id or engine.default_disaster_edge
     if edge_id not in engine._edge_by_id:
         return {"ok": False, "error": f"Section {edge_id} not found."}
-    result = what_if_compare(engine, edge_id, req.duration_min, req.horizon_min)
-    return result
+    forks = what_if_forks(engine)
+    return await asyncio.to_thread(what_if_compare, engine, edge_id, req.duration_min, req.horizon_min, forks)
 

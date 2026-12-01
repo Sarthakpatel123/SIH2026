@@ -2,6 +2,14 @@ import { useState } from "react";
 import { api } from "../api";
 import { fmtDuration } from "../lib/network";
 
+function verdict(result, naive, optimized) {
+  const saved = result.delay_saved_min;
+  if (naive < 0.5 && optimized < 0.5) return "No train needs this section inside the forecast window.";
+  if (saved >= 0.5) return `Rerouting cuts the delay by ${fmtDuration(saved)} (${result.delay_saved_pct}%).`;
+  if (saved <= -0.5) return `Holding is better here: the detours cost ${fmtDuration(-saved)} more than waiting for the section to reopen.`;
+  return "Rerouting makes no difference here: the trains have no quicker way round.";
+}
+
 /** Forecasts a section closure twice -- trains hold vs auto-routing -- on a fork of the live state. */
 export default function WhatIf({ edgeId, act }) {
   const [duration, setDuration] = useState(42);
@@ -24,8 +32,8 @@ export default function WhatIf({ edgeId, act }) {
   return (
     <div className="whatif">
       <p className="muted">
-        Runs the next {horizon} minutes twice on a copy of the live network, once with trains holding until the section
-        reopens and once with auto-routing. The live simulation is not touched.
+        Forecasts the delay this closure causes over the next {fmtDuration(horizon)} on a copy of the live network, once
+        with trains holding until the section reopens and once with auto-routing. The live simulation is not touched.
       </p>
       <div className="field-row">
         <div className="field">
@@ -56,11 +64,7 @@ export default function WhatIf({ edgeId, act }) {
             <span className="bar"><i style={{ width: `${(optimized / max) * 100}%` }} className="bar-route" /></span>
             <b>{fmtDuration(optimized)}</b>
           </div>
-          <p>
-            {result.delay_saved_min > 0
-              ? `Rerouting cuts total delay by ${fmtDuration(result.delay_saved_min)} (${result.delay_saved_pct}%).`
-              : "No train needs this section inside the forecast window, so rerouting makes no difference here."}
-          </p>
+          <p>{verdict(result, naive, optimized)}</p>
         </div>
       )}
     </div>

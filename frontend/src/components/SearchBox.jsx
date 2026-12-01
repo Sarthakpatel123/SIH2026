@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
-import { searchRegions, searchStations, searchTrains, searchZones } from "../lib/search";
+import { searchAll } from "../lib/search";
 import { zoneName, trainTypeLabel } from "../lib/network";
 
 export default function SearchBox({ topo, trains, onPick }) {
@@ -9,13 +9,7 @@ export default function SearchBox({ topo, trains, onPick }) {
   const [active, setActive] = useState(0);
   const inputRef = useRef(null);
 
-  const results = useMemo(() => {
-    const rs = searchRegions(topo, query).map((r) => ({ kind: "region", id: r.code, r }));
-    const zs = searchZones(topo, query).map((z) => ({ kind: "zone", id: z.code, z }));
-    const ts = searchTrains(trains, query).map((t) => ({ kind: "train", id: t.id, t }));
-    const ss = searchStations(topo, query, 8 - rs.length - zs.length - ts.length).map((s) => ({ kind: "station", id: s.id, s }));
-    return [...rs, ...zs, ...ts, ...ss];
-  }, [topo, trains, query]);
+  const results = useMemo(() => searchAll(topo, trains, query), [topo, trains, query]);
 
   const pick = (r) => {
     onPick({ type: r.kind, id: r.id });
